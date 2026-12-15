@@ -1,0 +1,4 @@
+# Codex asks before these, even where an older rule allows them (the stricter one wins).
+# agent-settings' install.sh copies this file to ~/.codex/rules: Codex does not read a linked one. Edit it in the repository.
+prefix_rule(pattern=["git", "push"], decision="prompt", justification="push-guard: push 전에 확인해 주세요.", match=["git push -u origin work"], not_match=["git stash push"])
+prefix_rule(pattern=["gh", "repo", "create"], decision="prompt", justification="push-guard: 새 레포를 만들기 전에 확인해 주세요.")

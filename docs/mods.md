@@ -11,6 +11,8 @@ Claude Code 안에서 도는 작은 플러그인. `install.sh` 가 이 폴더를
 | `session-id` | `sid 앞8자리` 를 보여 주고(터미널은 상태표 셋째 줄 오른쪽, 데스크톱 앱은 입력창 오른쪽), `/sid` 로 전체 세션 ID 를 복사한다. 다른 세션에 "세션 `<ID>` 에 …라고 전해 줘" 처럼 붙여 넣으면 그 세션으로 메시지가 간다 |
 | `side-panel` | 왼쪽 세션 패널. [side-panel.md](side-panel.md) 에 따로 적었다 |
 
+Codex 에서 `push-guard` · `mem-band` 가 하는 일은 [codex.md](codex.md#push-확인--금지어--메모리) 에 따로 적었다.
+
 ## 설정
 
 Claude Code 의 `/plugin` 메뉴에서 바꾸고, 터미널에서는 `claude plugin configure push-guard@my-mods` 로 현재 값을 본다. 값은 기기마다 따로 저장된다.

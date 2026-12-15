@@ -43,16 +43,16 @@ Ghostty 가 아닌 터미널이거나 패널을 닫았을 때는 같은 값이 �
 
 ## 같이 들어 있는 mods
 
-Claude Code 안에서 도는 작은 플러그인이다.
+Claude Code 안에서 도는 작은 플러그인이다. Codex 에는 mod 가 없어서 같은 일을 훅과 규칙으로 한다.
 
-| mod | 하는 일 |
-|---|---|
-| `side-panel` | 위의 왼쪽 패널 |
-| `push-guard` | `git push` 전에 확인을 받는다. 공개 레포면 막아 둔 말이 있는지 찾아 막는다 |
-| `mem-band` | 메모리 여유가 25% 밑이면 알리고, 12% 밑이면 무거운 명령을 실행하기 전에 묻는다 |
-| `session-id` | `/sid` 로 세션 ID 를 복사한다. 다른 세션에 일을 보낼 때 쓴다 |
+| mod | 하는 일 | Codex 에서는 |
+|---|---|---|
+| `side-panel` | 위의 왼쪽 패널 | 같다 |
+| `push-guard` | `git push` 전에 확인을 받는다. 공개 레포면 막아 둔 말이 있는지 찾아 막는다 | 같다 |
+| `mem-band` | 메모리 여유가 25% 밑이면 알리고, 12% 밑이면 무거운 명령을 실행하기 전에 묻는다 | 같다. 알림은 왼쪽 패널 맨 윗줄에 나온다 |
+| `session-id` | `/sid` 로 세션 ID 를 복사한다. 다른 세션에 일을 보낼 때 쓴다 | 왼쪽 패널의 ID 를 누른다 |
 
-더 보기: [mods](docs/mods.md)
+더 보기: [mods](docs/mods.md) · [Codex 의 push · 메모리 검사](docs/codex.md#push-확인--금지어--메모리)
 
 ## 설치
 
@@ -70,7 +70,7 @@ git clone https://github.com/gahee42/agent-settings.git ~/lucy/agent-settings
 | `gh` 로그인 | PR 번호만 나오고 CI 결과는 안 나온다 |
 | Nerd Font | 아이콘과 둥근 모양이 깨진다 |
 
-Codex 세션까지 보려면 설정 한 줄을 더 넣는다: [Codex 에서 쓰기](docs/codex.md#설정)
+Codex 는 설정 한 줄과 훅 신뢰(`/hooks`)가 더 필요하다: [Codex 에서 쓰기](docs/codex.md#설정)
 
 ## 끄기
 

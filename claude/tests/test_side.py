@@ -8,24 +8,26 @@ import re
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location("side", Path(__file__).resolve().parents[1] / "side.py")
 side = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(side)
+memory_level = side.memory_level                               # the real reader, for CodexPanelTests
 account_email = side.account_email                             # the real reader, for AccountTests
 icon_image = side.icon_image                                   # and for AppIconTests
 
 
 def setUpModule():
-    """No test reads this machine's usage cache, status files, logged-in account or installed apps' icons, or starts
+    """No test reads this machine's usage cache, status files, logged-in account, free memory or installed apps' icons, or starts
     statusline-usage.py's fetch."""
     tmp = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(tmp.cleanup)
     for context in (patch.object(side.sl, "usage_windows", return_value={}),
                     patch.object(side.sl, "STATUS_DIR", tmp.name),
                     patch.object(side, "icon_image", return_value=""),
+                    patch.object(side, "memory_level", return_value=None),
                     patch.object(side, "account_email", return_value="")):
         context.start()
         unittest.addModuleCleanup(context.stop)
@@ -699,6 +701,16 @@ class CodexPanelTests(unittest.TestCase):
             self.addCleanup(context.stop)
         side.codex_log._limits.update(at=0.0, home="")
         self.feed = dict(app="codex", key="k", termId="P", sessionTermId="T0", cwd="/w", codexHome=tmp.name)
+
+    def test_the_top_line_tells_when_memory_is_low(self):
+        for level, words in ((None, "Codex"), (25, "Codex"), (24, "Codex  메모리 여유 24%"), (11, "Codex  메모리 여유 11%")):
+            with patch.object(side, "memory_level", return_value=level):
+                self.assertEqual(side.sl.ANSI.sub("", side.frame(dict(self.feed), 34, 40)[0]), words)
+                self.assertNotIn("메모리", side.frame(dict(sessionId=self.SID), 34, 40)[0])
+
+    def test_memory_is_read_once_in_a_while(self):
+        with patch.dict(side._memory, at=0.0, level=None), patch.object(side.subprocess, "run", return_value=Mock(stdout="37\n")) as run:
+            self.assertEqual((memory_level(), memory_level()), (37, 37)); self.assertEqual(run.call_count, 1)
 
     def write_log(self, sid, *records):
         folder = self.home / "sessions/2026/12/15"

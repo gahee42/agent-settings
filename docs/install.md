@@ -22,6 +22,7 @@ git clone https://github.com/gahee42/agent-settings.git ~/lucy/agent-settings
 | `settings.json` 이 깨져 있다 | 아무것도 바꾸지 않고 멈춘다 |
 | mods 가 등록·설치돼 있지 않다 | 이 폴더를 mod 목록 `my-mods` 로 등록하고 `push-guard` · `mem-band` · `session-id` · `side-panel` 을 설치한다. 이미 있으면 건너뛴다 |
 | `codex` 가 있고 `~/.zshrc` 에 패널 줄이 없다 | `.zshrc` 를 백업하고 맨 끝에 Codex 왼쪽 패널을 켜는 줄을 넣는다. Codex 설정(`config.toml`)은 고치지 않고 필요한 줄만 알려 준다 |
+| `codex` 가 있다 | 백업한 뒤 `~/.codex/hooks.json` 끝에 push · 메모리 검사 훅을 더하고, push 전에 묻는 규칙을 `~/.codex/rules` 에 복사한다. 있던 훅과 규칙은 건드리지 않는다. 훅은 Codex 에서 `/hooks` 로 한 번 신뢰해야 돈다 |
 | mod 목록이 예전 이름 `claude-setting` 으로 등록돼 있다 | 예전 등록을 지우고 `my-mods` 로 다시 단다 |
 | `python3` · `gh` · `claude` 가 없다 | 설치는 진행하고 무엇이 빠졌는지 알려 준다 |
 
