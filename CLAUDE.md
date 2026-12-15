@@ -1,6 +1,6 @@
-# claude-setting 작업 규칙
+# agent-settings 작업 규칙
 
-이 레포는 Claude Code 개인 설정(상태표 · 훅 · mods)이다. **공개 레포다.** 아래 규칙은 이 레포에만 적용한다.
+이 레포는 Claude Code 와 Codex 개인 설정(상태표 · 세션 패널 · 훅 · mods)이다. **공개 레포다.** 아래 규칙은 이 레포에만 적용한다.
 
 ## 시작할 때
 
