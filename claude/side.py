@@ -52,6 +52,7 @@ import base64, fcntl, functools, importlib.util, itertools, json, os, re, select
 WIDTH = 34                # columns the split is sized to when it opens
 FOLDED = 1                # columns asked for when folded; Ghostty stops at a tenth of the split and its neighbour
 TICK = 1.0                # seconds between redraws
+MEMORY_WARN, MEMORY_LOW, MEMORY_EVERY = 25, 12, 15   # beside Codex: free memory in % under which the top line says so, and in red; seconds between readings (MEMORY_WARN = 0: never)
 ACCOUNT_LINE = True       # the top line: the email of the Claude account logged in on this machine
 ART_MAX = 6               # artifacts listed, newest first
 PR_MAX = 6                # PRs listed, newest first
@@ -138,6 +139,18 @@ def read_feed(key):
 
 
 _account = {"at": None, "email": ""}
+
+
+_memory = {"at": 0.0, "level": None}
+
+
+def memory_level():
+    """How much memory macOS has free, in %, read every MEMORY_EVERY seconds; None where it does not say."""
+    if time.time() - _memory["at"] < MEMORY_EVERY: return _memory["level"]
+    try: level = int(subprocess.run(["sysctl", "-n", "kern.memorystatus_level"], capture_output=True, text=True, timeout=3).stdout)
+    except Exception: level = None
+    _memory.update(at=time.time(), level=level)
+    return level
 
 
 def account_email():
@@ -1062,7 +1075,10 @@ def frame(feed, width, rows, sessions=None, targets=None, hover=None, portraits=
     sid, is_codex = feed.get("sessionId") or "", feed.get("app") == "codex"
     out = []
     email = account_email() if ACCOUNT_LINE and not is_codex else ""
-    if is_codex: out.append(f"{fg(CODEX_FG['on'])}Codex{R}")     # the account is Claude's: say whose panel this is
+    if is_codex:                                               # the account is Claude's: say whose panel this is
+        level = memory_level()                                 # beside Claude Code the mem-band mod says this itself
+        low = f"  {fg(C['bad' if level < MEMORY_LOW else 'warn'])}메모리 여유 {level}%" if level is not None and level < MEMORY_WARN else ""
+        out.append(f"{fg(CODEX_FG['on'])}Codex{low}{R}")
     if email:                                                  # the very top: which account this machine is logged in as
         text = f"{ICON['account']} {email}" if sl.RIGHT_ICONS else email
         out.append(f"{fg(C['stat_label'])}{cut(text, width)}{R}")
