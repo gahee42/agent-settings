@@ -17,7 +17,7 @@ The panel exits (and Ghostty closes the split) when the feed says the session en
 closed it, when that Claude Code process is gone (killed, crashed: no end was written), or when the
 feed has stood still for QUIET seconds (the mod was turned off). Ctrl+C closes it too.
 A saved change to this file or statusline.py restarts the panel in place, so open panels draw the new code.
-In Ghostty the last section shows every Claude Code session open in any Ghostty window, read from the
+In Ghostty the last section shows every Claude Code and Codex session open in any Ghostty window, read from the
 terminals' titles, as a grid (SESS_GRID): a cell per session of its own Chiikawa character (as big as
 PORTRAIT_BOX when every row fits so, else two columns), a short title under it, and an orange line under that while it works, a red "❗확인" while it waits on your
 permission, or a blue "？선택" while it waits on your pick (a question, a picker such as /model): the mod writes
@@ -31,6 +31,9 @@ panel's own Ghostty tab, else the one whose title is this session's title.
 The sessions come grouped by repository (SESS_REPOS), each group under a line with the repository's name: the
 repository of the folder Ghostty says the session's terminal is in, a worktree's or a subfolder's counted as
 the repository it belongs to. This panel's own session's repository comes first, the rest in Ghostty's order.
+Codex sessions stand in the same list: Codex writes its state and the session's title in the terminal's title
+(CODEX_TITLE; README says which `terminal_title` in ~/.codex/config.toml that takes). Their titles are in
+CODEX_FG, and "Codex · " leads the full title.
 The 접기 button at the right of the session id folds the panel as narrow as Ghostty lets a split go (a tenth
 of it and its neighbour): a strip of the sessions' characters and short titles, each still a click to its
 window; a click anywhere else on the strip unfolds it.
@@ -61,6 +64,8 @@ COST_FG, TIME_FG = 179, 110   # the icons before the cost and the time
 SESSIONS_EVERY = 2        # seconds between asking Ghostty for its terminals (the open panels share one answer)
 IDLE_MARK = "\u2733"      # ✳ the mark Claude Code puts before its title while it waits for you
 UNNAMED = "Claude Code"   # the terminal title Claude Code shows before it names the session
+CODEX_FG = dict(on=79, done=66)   # a Codex session's title in the 세션 list (xterm-256): at work or waiting on you, and done
+CODEX_UNNAMED = "새 세션"  # in place of the session id Codex shows as the title before the first prompt
 # the critter before each session in the 세션 list: handed out in this order as sessions show up, kept till the
 # session closes, and from the start again past the last. [] puts back Claude Code's own marks (✳, spinner)
 CRITTERS = "🐻 🐰 🐱 🐶 🐹 🐥 🐼 🐨 🦊 🐸 🐧 🐯 🦁 🐷 🐮 🐵 🐭 🦄 🦦 🦝 🦔 🐙 🐳 🦉 🐢".split()
@@ -338,11 +343,31 @@ def ghostty_terms():
     return [tuple(p) for p in (line.split("\x1f") for line in text.splitlines()) if len(p) == 5]
 
 
+# A Codex terminal's title with terminal_title = ["spinner", "run-state", "thread-title"]: "Ready | <title>",
+# "⠸ Working | <title>", and "[ ! ] Action Required | <title>" (the ! blinks to .) while it waits for your approval.
+CODEX_TITLE = re.compile(r"(?:(?P<asks>\[ [!.] \] Action Required)|(?:(?P<spinner>[\u2800-\u28ff]) )?(?P<state>Starting|Ready|Working|Waiting|Thinking))"
+                         r" \| (?P<title>.*)")
+UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def codex_session(title):
+    """What a Codex terminal's title tells of its session, as session_rows keeps it; None for any other title."""
+    m = CODEX_TITLE.fullmatch(title)
+    if not m: return None
+    name = m["title"].strip()
+    return dict(is_codex=True, asks=bool(m["asks"]), mark=IDLE_MARK if m["state"] == "Ready" else m["spinner"] or "⠿",
+                title=CODEX_UNNAMED if not name or UUID.fullmatch(name) else name)
+
+
 def session_rows(terms):
-    """The Claude Code sessions among Ghostty's terminals: a title that opens with a mark (✳ waiting for
-    you, a spinner while it works) and a space. Grouped by window, each window's in Ghostty's order."""
+    """The sessions among Ghostty's terminals. Claude Code's: a title that opens with a mark (✳ waiting for
+    you, a spinner while it works) and a space. Codex's: codex_session. Grouped by window, each window's in
+    Ghostty's order."""
     out = []
     for window, tab, term_id, title, folder in terms:
+        codex = codex_session(title)
+        if codex:
+            out.append(dict(window=window, tab=tab, id=term_id, dir=folder, **codex)); continue
         if len(title) < 3 or title[1] != " " or title[0].isalnum() or title[0] in "~/.": continue
         out.append(dict(window=window, tab=tab, id=term_id, mark=title[0], title=title[2:].strip(), dir=folder))
     return sorted(out, key=lambda s: s["window"])             # stable: a window's own order is kept
@@ -406,14 +431,15 @@ def own_first(sessions, terms, feed, own_title):
     """Find this panel's own session, mark it "is_here" and move it to the front. It is the terminal the panel
     split from (the feed names it); else the one session in the panel's own tab; else the one whose title is
     this session's title. Claude Code's terminal title and the session's title often differ, so the last is
-    a fallback only. None found: the list stays as it was."""
+    a fallback only. Never a Codex session: only Claude Code opens the panel. None found: the list stays as it was."""
     want = feed.get("sessionTermId")
-    found = [s for s in sessions if want and s["id"] == want]
+    claude = [s for s in sessions if not s.get("is_codex")]
+    found = [s for s in claude if want and s["id"] == want]
     if not found:
         tab = next((t[1] for t in terms if feed.get("termId") and t[2] == feed["termId"]), None)
-        found = [s for s in sessions if tab and s["tab"] == tab]
+        found = [s for s in claude if tab and s["tab"] == tab]
     if len(found) != 1:
-        found = [s for s in sessions if own_title and s["title"] == own_title]
+        found = [s for s in claude if own_title and s["title"] == own_title]
     if len(found) != 1: return sessions
     found[0]["is_here"] = True
     return found + [s for s in sessions if s is not found[0]]
@@ -586,11 +612,12 @@ def read_marks(kind):
 def mark_waiting(sessions):
     """Set "is_waiting" on each session that waits on you to answer: the mod writes FEED_DIR/waiting/<pid>.json,
     naming the session's Ghostty terminal and what it waits on, while its session waits, and removes it after.
-    "is_choosing" too where that is a pick (CHOICE_WAITS) rather than a permission."""
+    "is_choosing" too where that is a pick (CHOICE_WAITS) rather than a permission. A Codex session has no such
+    file: its title says it waits ("asks"), not on what, so it counts as a permission."""
     waiting = read_marks("waiting")
     for s in sessions:
-        s["is_waiting"] = s["id"] in waiting
-        s["is_choosing"] = s["is_waiting"] and waiting[s["id"]].get("waitingFor") in CHOICE_WAITS
+        s["is_waiting"] = s["id"] in waiting or bool(s.get("asks"))
+        s["is_choosing"] = s["id"] in waiting and waiting[s["id"]].get("waitingFor") in CHOICE_WAITS
 
 
 def mark_background(sessions):
@@ -623,9 +650,11 @@ def badge(s, room=99):
 
 def title_look(s):
     """A session title's style: bold for this panel's own session. Beside a critter, a done session's title
-    is dimmer, since 💤 and 💦 do not tell apart by color the way the orange spinner did; one that waits on you is not."""
+    is dimmer, since 💤 and 💦 do not tell apart by color the way the orange spinner did; one that waits on you is not.
+    A Codex session's is in CODEX_FG."""
     if s.get("is_here"): return f"\033[1m{fg(C['title_fg'])}"
     is_done = not is_working(s) and not s.get("is_waiting")
+    if s.get("is_codex"): return fg(CODEX_FG["done" if is_done else "on"])
     return fg(C["stat_label"] if s.get("critter") and is_done else C["stat_fg"])
 
 
@@ -719,7 +748,8 @@ def grid(sessions, width, room, targets, top, hover, portraits=None):
     s = next((x for x in sessions if hover and x["id"] == hover), None) or next((x for x in sessions if x.get("is_here")), None)
     if not s: return out
     mark = badge(s)
-    for i, text in enumerate(wrap(s["title"], max(1, w - vlen(mark) - 1), 2)[:max(0, room - len(out))]):
+    full = ("Codex · " if s.get("is_codex") else "") + s["title"]
+    for i, text in enumerate(wrap(full, max(1, w - vlen(mark) - 1), 2)[:max(0, room - len(out))]):
         text = f"{mark if i == 0 else ' ' * vlen(mark)} \033[1m{fg(C['title_fg'])}{text}{R}"
         targets[top + len(out)] = [(4, width, ("focus", s["id"]))]
         if i == 0 and s.get("portrait"): portraits.append((top + len(out), 4, s["portrait"]))
