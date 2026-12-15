@@ -199,6 +199,6 @@ def statusline_png():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    side.cell_pixels = lambda: (CW, CH)
+    side.cell_pixels, side.memory_level = (lambda: (CW, CH)), lambda: None     # not this machine's memory
     for make in (sessions_gif, panel_png, statusline_png): make()
     print(subprocess.run(["ls", "-l", OUT], capture_output=True, text=True).stdout)
