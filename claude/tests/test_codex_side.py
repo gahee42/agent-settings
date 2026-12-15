@@ -116,7 +116,7 @@ class ShellTests(unittest.TestCase):
             Path(tmp, ".claude", "codex-side.py").write_text(f"import sys\nif sys.argv[1] == 'open': print({opens!r}, end='')\n")
             ours, theirs = pty.openpty()
             env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "CODEX_SIDE", "CODEX_HUD_DISABLE")}
-            hud = 'function codex { echo "hud off: ${CODEX_HUD_DISABLE-no}"; return 7 }'
+            hud = 'function codex { echo "hud off: ${CODEX_HUD_DISABLE-no}"; print -rl -- "$@"; return 7 }'
             subprocess.run(["zsh", "-f", "-c", f"{hud}\nsource {CLAUDE}/codex-side.zsh\n{script}"], timeout=20,
                            env={**env, "HOME": tmp, "TERM_PROGRAM": "ghostty"}, stdin=theirs, stdout=theirs, stderr=theirs)
             out = os.read(ours, 4096).decode()                 # before closing: macOS drops what is unread then
@@ -124,11 +124,13 @@ class ShellTests(unittest.TestCase):
             os.close(ours)
             return out.split("\r\n")[:-1]
 
-    def test_the_hud_is_off_only_beside_a_panel(self):
-        script = 'codex; echo $?; echo "after: ${CODEX_HUD_DISABLE-no}"'
-        self.assertEqual(self.in_terminal("KEY", script), ["hud off: 1", "7", "after: no"])
-        self.assertEqual(self.in_terminal("", script), ["hud off: no", "7", "after: no"])          # no panel opened
-        self.assertEqual(self.in_terminal("KEY", "CODEX_SIDE=0 codex"), ["hud off: no"])
+    def test_the_hud_and_the_status_line_are_off_only_beside_a_panel(self):
+        script = 'codex resume "a b"; echo $?; echo "after: ${CODEX_HUD_DISABLE-no}"'
+        ours = ["-c", 'tui.status_line=["raw-output"]',
+                "-c", 'tui.terminal_title=["spinner","run-state","thread-title","thread-id","model","reasoning"]']
+        self.assertEqual(self.in_terminal("KEY", script), ["hud off: 1", *ours, "resume", "a b", "7", "after: no"])
+        self.assertEqual(self.in_terminal("", script), ["hud off: no", "resume", "a b", "7", "after: no"])   # no panel opened
+        self.assertEqual(self.in_terminal("KEY", "CODEX_SIDE=0 codex x"), ["hud off: no", "x"])
 
 
 if __name__ == "__main__":

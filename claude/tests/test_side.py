@@ -694,7 +694,7 @@ class CodexPanelTests(unittest.TestCase):
                         patch.object(side.sl, "git_info", return_value=None),
                         patch.object(side.sl, "pr_status", return_value={}),
                         patch.object(side.sl, "usage_windows", return_value={"model:x": dict(label="Fable", used_percentage=70)}),
-                        patch.dict(side._codex, log=None)):
+                        patch.dict(side._codex, log=None, model=None)):
             context.start()
             self.addCleanup(context.stop)
         side.codex_log._limits.update(at=0.0, home="")
@@ -720,6 +720,8 @@ class CodexPanelTests(unittest.TestCase):
         for title, want in ((f"Ready | 환불 | {self.SID[:29]}...", ("환불", self.SID[:29])),
                             (f"⠸ Working | a | b | {self.SID[:29]}...", ("a | b", self.SID[:29])),
                             (f"Ready | {self.SID} | {self.SID[:29]}...", (side.CODEX_UNNAMED, self.SID)),
+                            (f"Ready | 환불 | {self.SID[:29]}... | GPT-X | high", ("환불", self.SID[:29])),
+                            (f"⠸ Thinking | {self.SID} | {self.SID[:29]}... | GPT-X | high", (side.CODEX_UNNAMED, self.SID)),
                             ("Ready | 환불", ("환불", ""))):
             with self.subTest(title=title):
                 found = side.codex_session(title)
@@ -730,21 +732,32 @@ class CodexPanelTests(unittest.TestCase):
         self.write_log(self.SID, dict(type="session_meta", payload=dict(id=self.SID, cwd="/w")),
                        dict(type="turn_context", payload=dict(model="gpt-x", effort="high")),
                        dict(type="event_msg", payload=dict(type="token_count", info=dict(
-                           last_token_usage=dict(total_tokens=118000), total_token_usage=dict(total_tokens=24063145), model_context_window=237500),
+                           last_token_usage=dict(total_tokens=118000), total_token_usage=dict(input_tokens=24063145, output_tokens=49630), model_context_window=237500),
                            rate_limits=dict(primary=dict(used_percent=3, window_minutes=10080, resets_at=now + 9000)))))
         feed, rows, plain = self.draw(f"⠸ Working | 환불 확인 | {self.SID[:29]}...")
         text = "\n".join(plain)
         self.assertEqual((feed["sessionId"], plain[0]), (self.SID, "Codex"))
         self.assertEqual([(s["id"], bool(s.get("is_here"))) for s in rows], [("T0", True), ("T1", False)])
-        for part in ("환불 확인", "gpt-x", "high", "47%", "24.1M 토큰", "7d", "3%", "PR 0", "스킬 0", "에이전트 0", "Codex · 환불 확인"):
+        for part in ("환불 확인", "gpt-x", "high", "47%", "24.1M in · 50k out", "7d", "3%", "PR 0", "스킬 0", "에이전트 0", "Codex · 환불 확인"):
             with self.subTest(part=part): self.assertIn(part, text)
-        for part in ("me@example.com", "Fable", "아티팩트", "백그라운드", "첫 메시지"):   # Claude's own, or what Codex has none of
+        for part in ("me@example.com", "Fable", "아티팩트", "백그라운드"):   # Claude's own, or what Codex has none of
             with self.subTest(part=part): self.assertNotIn(part, text)
 
-    def test_before_the_first_message_says_so_and_still_lists_the_sessions(self):
-        _, _, plain = self.draw(f"Ready | {self.SID} | {self.SID[:29]}...")
-        self.assertTrue(any("첫 메시지를 보내면" in line for line in plain))
-        self.assertTrue(any("💤 2" in line for line in plain))
+    def test_before_the_first_message_shows_what_codexs_own_status_line_does(self):
+        feed, _, plain = self.draw(f"Ready | {self.SID} | {self.SID[:29]}... | GPT-X | high")
+        text = "\n".join(plain)
+        self.assertEqual((feed["sessionId"], feed["title"], feed["status"]["cwd"]), (self.SID, "", "/w"))
+        for part in ("GPT-X", "high", "  0%", "0 in · 0 out", "💤 2"):
+            with self.subTest(part=part): self.assertIn(part, text)
+
+    def test_the_model_in_the_title_is_newer_than_the_logs_and_stays_through_a_blank_title(self):
+        self.write_log(self.SID, dict(type="turn_context", payload=dict(model="gpt-x", effort="high")))
+        for title, want in ((f"Ready | a | {self.SID[:29]}...", ("gpt-x", "high")),
+                            (f"Ready | a | {self.SID[:29]}... | GPT-Y Mini | default", ("GPT-Y Mini", "")),
+                            ("codex", ("GPT-Y Mini", ""))):
+            with self.subTest(title=title):
+                status = self.draw(title)[0]["status"]
+                self.assertEqual((status["model"]["display_name"], status["effort"]["level"]), want)
 
     def test_follows_codex_to_another_session_and_keeps_the_last_through_a_blank_title(self):
         other = "01a20002" + self.SID[8:]

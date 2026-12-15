@@ -34,7 +34,7 @@ def command(text, output="", exit_code=0, turn="t1"):
 
 def tokens(last, total, used=3.0, ago=0, resets=3600, **limits):
     return record("event_msg", ago, type="token_count",
-                  info=dict(last_token_usage=dict(total_tokens=last), total_token_usage=dict(total_tokens=total), model_context_window=237500),
+                  info=dict(last_token_usage=dict(total_tokens=last), total_token_usage=dict(input_tokens=total, output_tokens=9), model_context_window=237500),
                   rate_limits=dict(limit_id="codex", primary=dict(used_percent=used, window_minutes=10080, resets_at=time.time() + resets),
                                    secondary=None) | limits)
 
@@ -64,6 +64,10 @@ class LogTests(unittest.TestCase):
     def test_no_log_before_the_first_message_then_found_by_the_cut_id(self):
         log = codex_log.Log(self.home, CUT)
         self.assertFalse(log.read())
+        self.write(tokens(1, 1, used=8.0), sid="01a20001" + SID[8:])        # another session's: the account's limits
+        st = log.status()
+        self.assertEqual((st["in_out"], st["context_window"]["used_percentage"]), ((0, 0), 0.0))
+        self.assertEqual(st["rate_limits"]["seven_day"]["used_percentage"], 8.0)
         self.write(record("session_meta", id=SID, cwd="/w", timestamp=stamp(60)))
         self.assertTrue(log.read())
         self.assertEqual((log.id, log.cwd), (SID, "/w"))
@@ -77,7 +81,7 @@ class LogTests(unittest.TestCase):
     def test_model_effort_tokens_and_the_context_codex_shows(self):
         self.write(record("turn_context", model="gpt-x", effort="high", cwd="/w"), tokens(118_000, 24_063_145))
         st = self.log().status()
-        self.assertEqual((st["model"]["display_name"], st["effort"]["level"], st["total_tokens"]), ("gpt-x", "high", 24_063_145))
+        self.assertEqual((st["model"]["display_name"], st["effort"]["level"], st["in_out"]), ("gpt-x", "high", (24_063_145, 9)))
         self.assertAlmostEqual(st["context_window"]["used_percentage"], 47.0, delta=0.1)   # Codex: "Context 53% left"
 
     def test_settings_changed_between_turns_and_a_compaction(self):
