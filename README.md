@@ -199,11 +199,14 @@ Codex CLI 에는 mod 가 없다. 그래서 셸 함수가 `codex` 를 감싸서, 
 
 끄기: `.zshrc` 에 `export CODEX_SIDE=0`. 한 번만 끄려면 `CODEX_SIDE=0 codex`.
 
+패널이 열리면 `codex-hud`(Codex 아래에 모델 · 컨텍스트 · 한도를 따로 그리는 도구)는 그리지 않는다. 대부분 패널에 있는 값이라서다. 계획 진행(`계획 2/5`)과 지금 도는 도구 이름은 HUD 에만 있어서 같이 빠진다. HUD 의 자체 스위치 `CODEX_HUD_DISABLE=1` 을 그 실행에만 넘긴다. 패널이 열리지 않은 실행(tmux, 다른 터미널, `CODEX_SIDE=0`)에서는 HUD 가 그대로 나온다.
+
 알아 둘 것
 
 - `codex` · `codex resume` · `codex fork` 처럼 대화를 여는 실행에서만 열린다. `codex exec` · `codex login` · `--help` 등은 그대로 돈다. 화면이 터미널이 아니거나 tmux 안이면 열지 않는다.
 - 패널이 자리를 잡은 뒤 Codex 를 켜서, 시작이 1.3초쯤 늦어진다.
 - 터미널이 110칸보다 좁으면 접힌 띠로 연다.
+- 켜진 뒤에는 HUD 를 다시 그릴 수 없다. 패널을 손으로 닫아도 HUD 는 Codex 를 다시 켤 때 돌아온다. Codex 가 입력 칸 아래에 직접 쓰는 상태 줄(`config.toml` 의 `status_line`)은 그대로 남는다.
 - Codex 안에는 `/side` 가 없다. 손으로 닫은 패널은 Codex 를 다시 켜야 열린다. 자리가 좁으면 닫지 말고 `‹ 접기` 를 누른다.
 - 첫 메시지를 보내기 전에는 모델 · 컨텍스트 같은 값이 비어 있다. Codex 가 그때부터 기록을 남긴다.
 - Codex 안에서 `/new` · `/resume` 으로 세션을 바꾸면 패널도 따라간다.
