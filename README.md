@@ -1,6 +1,6 @@
-# claude-setting
+# agent-settings
 
-Claude Code 상태표(status line)와 mods 개인 설정. 기기마다 같은 환경을 쓰려고 모아 둔다.
+Claude Code 와 Codex 개인 설정. 상태표(status line), 왼쪽 세션 패널, mods 가 들어 있다. 기기마다 같은 환경을 쓰려고 모아 둔다.
 
 ```
 Opus 5  my-app  feature/login-page !2                     로그인 화면 정리
@@ -19,9 +19,11 @@ ctx 31%  cost $14.89  time 35m28s                    PR #128 ✓ #125 merged
 ## 설치
 
 ```bash
-git clone https://github.com/gahee42/claude-setting.git ~/lucy/claude-setting
-~/lucy/claude-setting/install.sh
+git clone https://github.com/gahee42/agent-settings.git ~/lucy/agent-settings
+~/lucy/agent-settings/install.sh
 ```
+
+예전 레포 이름은 `claude-setting` 이다. 옛 주소는 GitHub 가 새 주소로 넘겨 준다. 이미 `~/lucy/claude-setting` 에 받은 노트북은 폴더 이름을 바꾸지 않아도 된다. 폴더를 옮기면 `~/.claude` 의 링크와 mod 등록 경로가 끊긴다.
 
 `install.sh` 가 하는 일 — 여러 번 실행해도 결과가 같다.
 
@@ -36,7 +38,7 @@ git clone https://github.com/gahee42/claude-setting.git ~/lucy/claude-setting
 | `settings.json` 이 깨져 있다 | 아무것도 바꾸지 않고 멈춘다 |
 | mods 가 등록·설치돼 있지 않다 | 이 폴더를 mod 목록 `my-mods` 로 등록하고 `push-guard` · `mem-band` · `session-id` 를 설치한다. 이미 있으면 건너뛴다 |
 | `codex` 가 있고 `~/.zshrc` 에 패널 줄이 없다 | `.zshrc` 를 백업하고 맨 끝에 Codex 왼쪽 패널을 켜는 줄을 넣는다. Codex 설정(`config.toml`)은 고치지 않고 필요한 줄만 알려 준다 |
-| 예전 이름 `claude-setting` 으로 등록돼 있다 | 예전 등록을 지우고 `my-mods` 로 다시 단다 |
+| mod 목록이 예전 이름 `claude-setting` 으로 등록돼 있다 | 예전 등록을 지우고 `my-mods` 로 다시 단다 |
 | `python3` · `gh` · `claude` 가 없다 | 설치는 진행하고 무엇이 빠졌는지 알려 준다 |
 
 심링크라서 이후엔 `git pull` 만 하면 바로 반영된다. 반대로 이 폴더를 지우거나 옮기면 상태표가 사라지니, 옮긴 뒤엔 `install.sh` 를 다시 실행한다.
