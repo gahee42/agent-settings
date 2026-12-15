@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-setting 설치 — 이 레포의 파일을 ~/.claude 에 심링크로 잇고, settings.json 에 두 항목만 넣는다.
+# agent-settings 설치 — 이 레포의 파일을 ~/.claude 에 심링크로 잇고, settings.json 에 두 항목만 넣는다.
 # codex 가 있으면 ~/.zshrc 끝에 Codex 왼쪽 패널을 켜는 한 줄도 넣는다.
 # 여러 번 실행해도 결과가 같다. 설정 파일은 통째로 덮지 않는다(기기마다 다른 설정이 있으므로).
 set -euo pipefail
@@ -11,7 +11,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 FILES=(statusline.py statusline-usage.py side.py codex-side.py codex-side.zsh hooks/session-title.py)
 MODS=(push-guard mem-band session-id side-panel)         # mods/ 아래, .claude-plugin/marketplace.json 에 적힌 것
 MARKET=my-mods                                  # .claude-plugin/marketplace.json 의 name
-OLD_MARKETS=(claude-setting)                    # 예전 이름 — 남아 있으면 지우고 새 이름으로 다시 단다
+OLD_MARKETS=(claude-setting)                    # mod 목록의 예전 이름 — 남아 있으면 지우고 새 이름으로 다시 단다
 
 has() { command -v "$1" >/dev/null 2>&1; }
 
@@ -152,7 +152,7 @@ if has codex; then
     fi
     cat >> "$ZSHRC" <<'ZSH'
 
-# Codex 왼쪽에 세션 패널을 연다 (claude-setting). codex 를 감싸는 다른 줄보다 뒤에 둔다.
+# Codex 왼쪽에 세션 패널을 연다 (agent-settings). codex 를 감싸는 다른 줄보다 뒤에 둔다.
 [[ ! -r "$HOME/.claude/codex-side.zsh" ]] || source "$HOME/.claude/codex-side.zsh"
 ZSH
     echo "  + $ZSHRC: 한 줄 추가 — 새로 여는 터미널부터"
