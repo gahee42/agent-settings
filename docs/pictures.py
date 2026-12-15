@@ -181,8 +181,8 @@ def panel_png():
         shots.append((lines, portraits))
     tall = max(len(lines) for lines, _ in shots)
     shots = [padded(characters(text(lines, width, tall), portraits, 5)) for lines, portraits in shots]
-    out = Image.new("RGB", (sum(s.width for s in shots) + 60, shots[0].height), (255, 255, 255))
-    for i, shot in enumerate(shots): out.paste(shot.convert("RGB"), (i * (shot.width + 60), 0))
+    out = Image.new("RGBA", (sum(s.width for s in shots) + 60, shots[0].height))      # the gap is the page's own color
+    for i, shot in enumerate(shots): out.paste(shot, (i * (shot.width + 60), 0))
     out.save(os.path.join(OUT, "panel.png"), optimize=True)
 
 
