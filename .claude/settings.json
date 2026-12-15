@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/docs/check.py\"; [ ! -f \"$f\" ] || python3 \"$f\" hook",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
