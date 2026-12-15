@@ -361,39 +361,43 @@ def ghostty_terms():
 # A Codex terminal's title with terminal_title = ["spinner", "run-state", "thread-title", "thread-id"]:
 # "Ready | <title> | <id>", "⠸ Working | <title> | <id>", and "[ ! ] Action Required | <title> | <id>" (the ! blinks
 # to .) while it waits for your approval. Codex cuts the title to 48 characters and the id to 32, "..." included;
-# before the first message the title is the id, whole.
+# before the first message the title is the id, whole. Beside a panel codex-side.zsh adds "model" and "reasoning":
+# " | GPT-6.3-Astra | high", which the log has only from the first message on, and /model changes at once.
 CODEX_TITLE = re.compile(r"(?:(?P<asks>\[ [!.] \] Action Required)|(?:(?P<spinner>[\u2800-\u28ff]) )?(?P<state>Starting|Ready|Working|Waiting|Thinking))"
                          r" \| (?P<title>.*)")
-CODEX_ID = re.compile(r"(?:^|.* \| )(?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1,12})(?:\.\.\.)?")
+CODEX_ID = re.compile(r"(?:^|.* \| )(?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1,12})(?:\.\.\.)?"
+                      r"(?: \| (?P<model>[^|]+) \| (?P<effort>[^|]+))?")
 
 
 def codex_session(title):
     """What a Codex terminal's title tells of its session, as session_rows keeps it; None for any other title."""
     m = CODEX_TITLE.fullmatch(title)
     if not m: return None
-    name, sid = m["title"].strip(), ""
+    name, sid, model, effort = m["title"].strip(), "", "", ""
     while tail := CODEX_ID.fullmatch(name):                    # the id, and before the first message the id as the title
         sid, name = max(sid, tail["id"], key=len), name[:tail.start("id")].removesuffix(" | ").strip()
-    return dict(is_codex=True, sid=sid, asks=bool(m["asks"]), title=name or CODEX_UNNAMED,
+        model, effort = tail["model"] or model, tail["effort"] or effort
+    return dict(is_codex=True, sid=sid, model=model, effort="" if effort == "default" else effort, asks=bool(m["asks"]), title=name or CODEX_UNNAMED,
                 mark=IDLE_MARK if m["state"] == "Ready" else m["spinner"] or "⠿")
 
 
-_codex = {"log": None}
+_codex = {"log": None, "model": None}
 
 
 def codex_feed(feed, terms):
     """The feed of a panel beside Codex, filled in: codex-side.py wrote only where the session is. The id in its
     terminal's title names its log; it changes as the person starts or resumes another session in Codex, and the
-    panel follows. While the title has none (Codex starting, or setting it anew) the last one stays."""
+    panel follows. While the title has none (Codex starting, or setting it anew) the last one stays, as the model does."""
     shown = next((codex_session(t[3]) for t in terms if t[2] == feed.get("sessionTermId")), None) or {}
     sid, log, home = shown.get("sid") or "", _codex["log"], feed.get("codexHome") or codex_log.home()
     if sid and not (log and log.asked.startswith(sid)): log = _codex["log"] = codex_log.Log(home, sid)
     feed = dict(feed, at=time.time() * 1000, hasTitle=bool(shown), status=dict(cwd=feed.get("cwd") or ""))
     if not log: return feed
-    feed.update(sessionId=log.asked)
-    if log.read():
-        feed.update(sessionId=log.id or log.asked, hasLog=True, status=log.status(), agents=log.agent_rows(),
-                    prs=log.prs, skills=log.skills)
+    log.read()                                                 # no log before the first message: all at nothing yet
+    status = log.status()
+    if shown.get("model"): _codex["model"] = dict(model=dict(display_name=shown["model"]), effort=dict(level=shown["effort"]))
+    status.update(_codex["model"] or {}, cwd=status["cwd"] or feed.get("cwd") or "")
+    feed.update(sessionId=log.id or log.asked, status=status, agents=log.agent_rows(), prs=log.prs, skills=log.skills)
     name = shown.get("title") or ""
     feed["title"] = codex_log.title(home, log.asked) or ("" if name == CODEX_UNNAMED else name)
     return feed
@@ -969,13 +973,13 @@ def changes(g):
 
 
 def figures(st, at, width):
-    """The cost (Codex: the tokens), the time and the lines this session added and removed, on one line: the lines go
+    """The cost (Codex: the tokens in and out), the time and the lines this session added and removed, on one line: the lines go
     first where it is short of room. The time counts on from `at`: statusline.py runs only as Claude Code redraws."""
     cost, bits = st.get("cost") or {}, []
     def icon(glyph, hue): return f"{fg(hue)}{glyph} " if sl.RIGHT_ICONS else ""
     if cost.get("total_cost_usd") is not None:
         bits.append(f"{icon(sl.I_COST, COST_FG)}{fg(FIGURE_FG)}${float(cost['total_cost_usd']):.2f}")
-    if st.get("total_tokens"): bits.append(f"{fg(FIGURE_FG)}{sl.fmt_tokens(st['total_tokens'])} 토큰")
+    if st.get("in_out"): bits.append(fg(FIGURE_FG) + " · ".join(f"{sl.fmt_tokens(n)} {way}" for n, way in zip(st["in_out"], ("in", "out"))))
     if cost.get("total_duration_ms"):
         spent = sl.fmt_duration(cost["total_duration_ms"] + max(0.0, time.time() - at) * 1000)
         bits.append(f"{icon(sl.I_TIME, TIME_FG)}{fg(FIGURE_FG)}{spent}")
@@ -1078,8 +1082,6 @@ def frame(feed, width, rows, sessions=None, targets=None, hover=None, portraits=
     out.append(pill)
     status, status_at = (feed.get("status") or {}, time.time()) if is_codex else read_status(sid)
     out += session_block(status, status_at, width)
-    if is_codex and not feed.get("hasLog"):                     # Codex writes its log from the first message on
-        out += ["", f"{fg(C['dim'])}첫 메시지를 보내면 값이 나와요{R}"]
     out.append(f"{fg(RULE)}{'─' * width}{R}")
     if feed.get("ended"):
         out.append(f"{fg(C['dim'])}세션이 끝났어요.{R}")
