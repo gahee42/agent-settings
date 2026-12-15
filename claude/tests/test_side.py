@@ -15,14 +15,17 @@ spec = importlib.util.spec_from_file_location("side", Path(__file__).resolve().p
 side = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(side)
 account_email = side.account_email                             # the real reader, for AccountTests
+icon_image = side.icon_image                                   # and for AppIconTests
 
 
 def setUpModule():
-    """No test reads this machine's usage cache, status files or logged-in account, or starts statusline-usage.py's fetch."""
+    """No test reads this machine's usage cache, status files, logged-in account or installed apps' icons, or starts
+    statusline-usage.py's fetch."""
     tmp = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(tmp.cleanup)
     for context in (patch.object(side.sl, "usage_windows", return_value={}),
                     patch.object(side.sl, "STATUS_DIR", tmp.name),
+                    patch.object(side, "icon_image", return_value=""),
                     patch.object(side, "account_email", return_value="")):
         context.start()
         unittest.addModuleCleanup(context.stop)
@@ -590,6 +593,91 @@ class CodexTests(unittest.TestCase):
         self.assertIn(("focus", "T1"), [action for at in targets.values() for _, _, action in at])
         self.assertIn(side.fg(side.CODEX_FG["done"]), side.title_look(rows[1]))
         self.assertIn(side.fg(side.CODEX_FG["on"]), side.title_look(rows[2]))
+
+
+class AppIconTests(unittest.TestCase):
+    """The small icon of the app a session runs in, beside its character in the grid."""
+
+    PNG = b"\x89PNG\r\n\x1a\nicon"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.feed, self.apps = Path(tmp.name, "side"), Path(tmp.name, "Applications")
+        self.feed.mkdir()
+        self.ran = []
+        for context in (patch.object(side, "FEED_DIR", str(self.feed)), patch.object(side, "APP_FOLDERS", ("/none", str(self.apps))),
+                        patch.dict(os.environ, TERM_PROGRAM="ghostty"), patch.object(side.subprocess, "run", side_effect=self.sips)):
+            context.start()
+            self.addCleanup(context.stop)
+        icon_image.cache_clear()
+        self.addCleanup(icon_image.cache_clear)
+
+    def sips(self, command, **_):
+        self.ran.append(command)
+        Path(command[-1]).write_bytes(self.PNG)
+
+    def install(self, name):
+        path = self.apps / side.APP_ICONS[name]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"source")
+        return path
+
+    def rows(self):
+        rows = [dict(id="T0", mark=side.IDLE_MARK, title="배포", is_here=True), dict(id="T1", mark="⠸", title="환불", is_codex=True)]
+        side.give_critters(rows)
+        return rows
+
+    def test_made_once_kept_and_made_again_for_a_newer_app(self):
+        source = self.install("codex")
+        for _ in range(2):
+            self.assertEqual(base64.b64decode(icon_image("codex")), self.PNG)
+            icon_image.cache_clear()
+        self.assertEqual(len(self.ran), 1)
+        self.assertEqual([p.name for p in self.feed.iterdir()], ["icon-codex.png"])
+        later = side.time.time() + 60
+        os.utime(source, (later, later))
+        icon_image("codex")
+        self.assertEqual(len(self.ran), 2)
+
+    def test_the_kept_one_serves_after_the_app_is_gone_and_none_without_either(self):
+        self.assertEqual(icon_image("claude"), "")
+        icon_image.cache_clear()
+        (self.feed / "icon-claude.png").write_bytes(self.PNG)
+        self.assertEqual(base64.b64decode(icon_image("claude")), self.PNG)
+        self.assertEqual((icon_image("other"), self.ran), ("", []))
+
+    def test_each_app_has_its_icon_in_the_grid_and_before_the_full_title(self):
+        for room, beside in ((13, (2, 2)), (6, (0, 0))):       # big pictures, then small ones
+            with self.subTest(room=room), patch.object(side, "icon_image", return_value="aWNvbg=="):
+                portraits, targets = [], {}
+                with patch.object(side, "cell_pixels", return_value=(16, 35)):
+                    lines = side.grid(self.rows(), 34, room, targets, 0, "T1", portraits)
+                icons = [p for p in portraits if p[2] in side.APP_ICONS]
+                self.assertEqual([(p[0], p[2]) for p in icons[:2]], [(beside[0], "claude"), (beside[1], "codex")])
+                self.assertTrue(all(4 + i * 10 <= p[1] <= 4 + i * 10 + 8 for i, p in enumerate(icons[:2])))   # inside its own cell
+                self.assertEqual(icons[2], (len(lines) - 1, 9, "codex", 2, 0))
+                plain = side.sl.ANSI.sub("", lines[-1])
+                self.assertIn("환불", plain)
+                self.assertNotIn("Codex", plain)
+                self.assertNotIn(side.fg(side.CODEX_FG["on"]), "".join(lines))
+                self.assertTrue(all(side.vlen(line) <= 34 for line in lines))
+
+    def test_without_the_icon_codex_keeps_its_color_and_name(self):
+        portraits = []
+        lines = side.grid(self.rows(), 34, 13, {}, 0, "T1", portraits)
+        self.assertFalse(any(p[2] in side.APP_ICONS for p in portraits))
+        self.assertIn(side.fg(side.CODEX_FG["on"]), "".join(lines))
+        self.assertIn("Codex · 환불", side.sl.ANSI.sub("", lines[-1]))
+
+    def test_drawn_in_its_own_shape_over_the_character_and_not_by_a_motion_tick(self):
+        with patch.object(side, "icon_image", return_value="aWNvbg=="):
+            output = side.portrait_layer([(2, 12, "codex", 2, 0)], uploaded := set())
+            self.assertIn("\033[3;12H", output)
+            self.assertIn("c=2,z=1,x=10,y=11,w=108,h=108,C=1", output)
+            self.assertNotIn("r=", output)
+            self.assertFalse(uploaded & {530000 + i for i in range(len(side.CHARACTERS))})
+            self.assertEqual(side.portrait_layer([(2, 12, "codex", 2, 0)], uploaded, 1, motion_only=True), "")
 
 
 class CodexPanelTests(unittest.TestCase):
