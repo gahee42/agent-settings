@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import pty
 import shutil
 import subprocess
 import tempfile
@@ -107,6 +108,27 @@ class ShellTests(unittest.TestCase):
     def test_keeps_a_codex_function_defined_before_it(self):
         out, _ = self.run_zsh('function codex { echo hud; command codex "$@" }\nsource $S; source $S; codex x; echo $?')
         self.assertEqual(out, ["hud", "codex: x", "7"])
+
+    def in_terminal(self, opens, script):
+        """What `script` prints in a terminal that calls itself Ghostty, with a stand-in codex-side.py printing `opens`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".claude").mkdir()
+            Path(tmp, ".claude", "codex-side.py").write_text(f"import sys\nif sys.argv[1] == 'open': print({opens!r}, end='')\n")
+            ours, theirs = pty.openpty()
+            env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "CODEX_SIDE", "CODEX_HUD_DISABLE")}
+            hud = 'function codex { echo "hud off: ${CODEX_HUD_DISABLE-no}"; return 7 }'
+            subprocess.run(["zsh", "-f", "-c", f"{hud}\nsource {CLAUDE}/codex-side.zsh\n{script}"], timeout=20,
+                           env={**env, "HOME": tmp, "TERM_PROGRAM": "ghostty"}, stdin=theirs, stdout=theirs, stderr=theirs)
+            out = os.read(ours, 4096).decode()                 # before closing: macOS drops what is unread then
+            os.close(theirs)
+            os.close(ours)
+            return out.split("\r\n")[:-1]
+
+    def test_the_hud_is_off_only_beside_a_panel(self):
+        script = 'codex; echo $?; echo "after: ${CODEX_HUD_DISABLE-no}"'
+        self.assertEqual(self.in_terminal("KEY", script), ["hud off: 1", "7", "after: no"])
+        self.assertEqual(self.in_terminal("", script), ["hud off: no", "7", "after: no"])          # no panel opened
+        self.assertEqual(self.in_terminal("KEY", "CODEX_SIDE=0 codex"), ["hud off: no"])
 
 
 if __name__ == "__main__":
