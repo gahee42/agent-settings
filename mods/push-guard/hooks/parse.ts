@@ -10,6 +10,8 @@ export type Push = {
   newRepo?: string
   /** Whether that new repository is made `--public`. */
   isNewRepoPublic?: boolean
+  /** The same command makes commits before this push: they do not exist yet when the command is checked. */
+  isAfterCommit?: boolean
 }
 
 export type Hit = { file: string; words: string[] }
@@ -21,11 +23,13 @@ export const MESSAGE = '커밋 메시지'
 const SEGMENTS = /&&|\|\||[;\n|]/
 const ENV_PREFIX = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*/
 const GIT_PUSH = /^git((?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*)\s+push(?:\s+(.*))?$/
+const GIT_COMMIT = /^git(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*\s+(?:commit|merge|cherry-pick|revert|am)\b/
 const GH_REPO_CREATE = /^gh\s+repo\s+create(?:\s+(.*))?$/
 
 export function findPushes(command: string): Push[] {
   const pushes: Push[] = []
   let cdDir: string | undefined
+  let afterCommit: { isAfterCommit?: true } = {}
 
   for (const raw of command.split(SEGMENTS)) {
     const segment = raw.trim().replace(ENV_PREFIX, '')
@@ -36,12 +40,17 @@ export function findPushes(command: string): Push[] {
       continue
     }
 
+    if (GIT_COMMIT.test(segment)) {
+      afterCommit = { isAfterCommit: true }
+      continue
+    }
+
     const git = GIT_PUSH.exec(segment)
     if (git) {
       const cDir = /-C\s+(\S+)/.exec(git[1] ?? '')?.[1]
       const dir = cDir ? join(cdDir, unquote(cDir)) : cdDir
       const remote = firstPlain(tokens(git[2] ?? ''))
-      pushes.push({ dir, remote: remote ?? 'origin' })
+      pushes.push({ dir, remote: remote ?? 'origin', ...afterCommit })
       continue
     }
 
@@ -54,6 +63,7 @@ export function findPushes(command: string): Push[] {
         dir: source ? join(cdDir, source) : cdDir,
         newRepo: firstPlain(args) ?? '(새 레포)',
         isNewRepoPublic: args.includes('--public'),
+        ...afterCommit,
       })
     }
   }
@@ -61,9 +71,9 @@ export function findPushes(command: string): Push[] {
   return pushes
 }
 
-/** `owner/repo` from a GitHub remote URL, or undefined for any other host. */
+/** `owner/repo` from a GitHub remote URL (an ssh alias such as `github.com-work` too), or undefined for any other host. */
 export function githubSlug(url: string): string | undefined {
-  const m = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(url.trim())
+  const m = /github\.com[\w.-]*[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(url.trim())
   return m?.[1] && m[2] ? `${m[1]}/${m[2]}` : undefined
 }
 
@@ -93,7 +103,7 @@ export function scanPatch(patch: string, words: readonly string[]): Hit[] {
       file = MESSAGE
       continue
     }
-    const header = /^diff --git a\/.* b\/(.*)$/.exec(line)
+    const header = /^diff --git "?a\/.* "?b\/(.*?)"?$/.exec(line)
     if (header?.[1]) {
       file = header[1]
       continue
