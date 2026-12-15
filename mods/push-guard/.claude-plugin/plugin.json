@@ -1,6 +1,6 @@
 {
   "name": "push-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "git push 전에 사람 확인을 받고, 공개 레포로 가는 변경에 막아 둔 말이 있으면 push를 막는다",
   "author": { "name": "gahee42" },
   "userConfig": {

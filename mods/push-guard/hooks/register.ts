@@ -3,7 +3,8 @@
 //    unless their latest message asked for the push.
 // 2. When the push goes to a public GitHub repository, the commits it would
 //    send are read for the words the person blocked; any hit refuses the push
-//    and names the file.
+//    and names the file. A push chained to its own commit is sent back: the
+//    commit is not there to read until the command runs.
 
 import type { EngineInterface, Register } from 'claude-code'
 
@@ -71,6 +72,9 @@ async function findLeak($: EngineInterface, push: Push, cwd: string, ctx: Contex
     isPublic = await checkPublic($, slug, ctx)
   }
   if (!isPublic) return undefined
+  if (push.isAfterCommit) {
+    return `push-guard: 공개 레포 ${slug}로 가는 push는 커밋과 따로 실행해 주세요. 한 명령으로 묶으면 새 커밋에 올리면 안 되는 말이 있는지 볼 수 없어요.`
+  }
 
   const hits = scanPatch(await outgoing($, dir, push), ctx.words)
   if (hits.length === 0) return undefined
@@ -109,7 +113,7 @@ async function checkPublic($: EngineInterface, slug: string, ctx: Context): Prom
 async function outgoing($: EngineInterface, dir: string, push: Push): Promise<string> {
   const range = push.newRepo === undefined ? await rangeOf($, dir, push.remote ?? 'origin') : ['HEAD']
   const r = await $.process.run(
-    ['git', '-C', dir, 'log', '-p', '--no-color', '--no-ext-diff', `--format=${COMMIT_MARK}%n%B`, ...range],
+    ['git', '-C', dir, '-c', 'core.quotePath=false', 'log', '-p', '--no-color', '--no-ext-diff', `--format=${COMMIT_MARK}%n%B`, ...range],
     { timeoutMs: 30_000 },
   )
   return r.exitCode === 0 ? r.stdout : ''
