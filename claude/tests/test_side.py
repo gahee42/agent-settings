@@ -562,7 +562,7 @@ class CodexTests(unittest.TestCase):
         self.assertTrue(all(s["is_codex"] for s in rows))
 
     def test_an_unnamed_session_shows_no_session_id(self):
-        rows = self.rows("Ready | 01a277c4-c51b-7343-afec-8686ea295071", "Ready | ")
+        rows = self.rows("Ready | 01a20000-1111-7222-8333-444455556666", "Ready | ")
         self.assertEqual([s["title"] for s in rows], [side.CODEX_UNNAMED] * 2)
 
     def test_claude_code_and_other_titles_are_not_codex(self):
@@ -590,6 +590,87 @@ class CodexTests(unittest.TestCase):
         self.assertIn(("focus", "T1"), [action for at in targets.values() for _, _, action in at])
         self.assertIn(side.fg(side.CODEX_FG["done"]), side.title_look(rows[1]))
         self.assertIn(side.fg(side.CODEX_FG["on"]), side.title_look(rows[2]))
+
+
+class CodexPanelTests(unittest.TestCase):
+    """The panel beside a Codex session: side.py fills in the feed itself, from the terminal's title and Codex's log."""
+
+    SID = "01a20000-1111-7222-8333-444455556666"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        for context in (patch.object(side, "FEED_DIR", tmp.name), patch.object(side, "CHARACTER_ICONS", False),
+                        patch.object(side, "account_email", return_value="me@example.com"),
+                        patch.object(side.sl, "git_info", return_value=None),
+                        patch.object(side.sl, "pr_status", return_value={}),
+                        patch.object(side.sl, "usage_windows", return_value={"model:x": dict(label="Fable", used_percentage=70)}),
+                        patch.dict(side._codex, log=None)):
+            context.start()
+            self.addCleanup(context.stop)
+        side.codex_log._limits.update(at=0.0, home="")
+        self.feed = dict(app="codex", key="k", termId="P", sessionTermId="T0", cwd="/w", codexHome=tmp.name)
+
+    def write_log(self, sid, *records):
+        folder = self.home / "sessions/2026/12/15"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"rollout-x-{sid}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+
+    def draw(self, title):
+        terms = [("W", "B", "T0", title, ""), ("W", "B", "P", "side", ""), ("W", "C", "T1", "✳ 배포", "")]
+        feed = side.codex_feed(self.feed, terms)
+        rows = side.session_rows(terms)
+        side.give_critters(rows)
+        side.mark_waiting(rows)
+        rows = side.own_first(rows, terms, feed, "")
+        lines = side.frame(feed, 34, 60, rows, {})
+        self.assertTrue(all(side.vlen(line) <= 34 for line in lines))
+        return feed, rows, [side.sl.ANSI.sub("", line) for line in lines]
+
+    def test_ids_in_the_title(self):
+        for title, want in ((f"Ready | 환불 | {self.SID[:29]}...", ("환불", self.SID[:29])),
+                            (f"⠸ Working | a | b | {self.SID[:29]}...", ("a | b", self.SID[:29])),
+                            (f"Ready | {self.SID} | {self.SID[:29]}...", (side.CODEX_UNNAMED, self.SID)),
+                            ("Ready | 환불", ("환불", ""))):
+            with self.subTest(title=title):
+                found = side.codex_session(title)
+                self.assertEqual((found["title"], found["sid"]), want)
+
+    def test_draws_the_session_from_its_log(self):
+        now = side.time.time()
+        self.write_log(self.SID, dict(type="session_meta", payload=dict(id=self.SID, cwd="/w")),
+                       dict(type="turn_context", payload=dict(model="gpt-x", effort="high")),
+                       dict(type="event_msg", payload=dict(type="token_count", info=dict(
+                           last_token_usage=dict(total_tokens=118000), total_token_usage=dict(total_tokens=24063145), model_context_window=237500),
+                           rate_limits=dict(primary=dict(used_percent=3, window_minutes=10080, resets_at=now + 9000)))))
+        feed, rows, plain = self.draw(f"⠸ Working | 환불 확인 | {self.SID[:29]}...")
+        text = "\n".join(plain)
+        self.assertEqual((feed["sessionId"], plain[0]), (self.SID, "Codex"))
+        self.assertEqual([(s["id"], bool(s.get("is_here"))) for s in rows], [("T0", True), ("T1", False)])
+        for part in ("환불 확인", "gpt-x", "high", "47%", "24.1M 토큰", "7d", "3%", "PR 0", "스킬 0", "에이전트 0", "Codex · 환불 확인"):
+            with self.subTest(part=part): self.assertIn(part, text)
+        for part in ("me@example.com", "Fable", "아티팩트", "백그라운드", "첫 메시지"):   # Claude's own, or what Codex has none of
+            with self.subTest(part=part): self.assertNotIn(part, text)
+
+    def test_before_the_first_message_says_so_and_still_lists_the_sessions(self):
+        _, _, plain = self.draw(f"Ready | {self.SID} | {self.SID[:29]}...")
+        self.assertTrue(any("첫 메시지를 보내면" in line for line in plain))
+        self.assertTrue(any("💤 2" in line for line in plain))
+
+    def test_follows_codex_to_another_session_and_keeps_the_last_through_a_blank_title(self):
+        other = "01a20002" + self.SID[8:]
+        self.assertEqual(self.draw(f"Ready | a | {self.SID[:29]}...")[0]["sessionId"], self.SID[:29])
+        self.assertEqual(self.draw("codex")[0]["sessionId"], self.SID[:29])
+        self.assertEqual(self.draw(f"Ready | b | {other[:29]}...")[0]["sessionId"], other[:29])
+
+    def test_a_title_without_the_id_says_what_to_set(self):
+        _, _, plain = self.draw("Ready | 환불")
+        self.assertIn("thread-id", "".join(plain).replace(" ", ""))
+
+    def test_a_claude_panel_is_unchanged_by_a_codex_session(self):
+        rows = side.own_first(sessions("T1") + [dict(id="T0", tab="B", is_codex=True, title="x", mark="✳")], [], {"sessionTermId": "T0"}, "")
+        self.assertFalse(any(s.get("is_here") for s in rows))
 
 
 class RepoTests(unittest.TestCase):
