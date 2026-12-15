@@ -119,7 +119,7 @@ class Log:
     def reset(self):
         self.offset, self.id, self.cwd, self.started = 0, "", "", 0.0
         self.model, self.effort = "", ""
-        self.used, self.window, self.tokens, self.limits = None, None, None, (0.0, {})
+        self.used, self.window, self.spent, self.limits = 0, None, (0, 0), (0.0, {})
         self.agents, self.skills, self.prs, self.turns = {}, [], [], set()
 
     def read(self):
@@ -159,7 +159,8 @@ class Log:
             if info:
                 self.window = number(info.get("model_context_window")) or self.window
                 self.used = number((info.get("last_token_usage") or {}).get("total_tokens"))
-                self.tokens = number((info.get("total_token_usage") or {}).get("total_tokens"))
+                total = info.get("total_token_usage") or {}
+                self.spent = tuple(number(total.get(side)) or 0 for side in ("input_tokens", "output_tokens"))
             limits = account_limits(p)
             if limits: self.limits = (epoch(record.get("timestamp")), limits)
         elif name == "agent_message" and kind == "response_item": self.agent_answer(p)
@@ -204,15 +205,16 @@ class Log:
 
     def context(self):
         """How full the context window is, in percent, so that it and Codex's own "N% left" add up to 100."""
+        if self.used == 0: return 0.0                           # nothing sent yet
         if self.used is None or not self.window or self.window <= BASELINE: return None
         return min(100.0, max(0, self.used - BASELINE) * 100 / (self.window - BASELINE))
 
     def status(self):
-        """The session's figures in the shape statusline.py keeps Claude Code's, so side.py draws both alike."""
+        """The session's figures in the shape statusline.py keeps Claude Code's, so side.py draws both alike.
+        Before the first message there is no log, but nothing spent and the account's limits are known all the same."""
         limits = max(self.limits, newest_limits(self.home), key=lambda x: x[0])[1]
         st = dict(model=dict(display_name=self.model), effort=dict(level=self.effort), cwd=self.cwd,
-                  context_window=dict(used_percentage=self.context()), rate_limits=windows(limits))
-        if self.tokens: st["total_tokens"] = self.tokens
+                  context_window=dict(used_percentage=self.context()), rate_limits=windows(limits), in_out=self.spent)
         if self.started: st["cost"] = dict(total_duration_ms=max(0.0, time.time() - self.started) * 1000)
         return st
 
