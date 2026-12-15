@@ -70,7 +70,7 @@
 ## mod
 
 - 한 mod 는 `mods/<이름>/` 에 둔다: `.claude-plugin/plugin.json`, `hooks/hooks.json`, `hooks/register.ts(x)`, `tests/`. state 를 쓰면 `types/index.d.ts` 도.
-- 새 mod 는 `.claude-plugin/marketplace.json`, `install.sh` 의 `MODS`, `README.md` 세 곳에 같이 넣는다.
+- 새 mod 는 `.claude-plugin/marketplace.json`, `install.sh` 의 `MODS`, `README.md`, `docs/mods.md`, `docs/install.md` 다섯 곳에 같이 넣는다.
 - 동작이나 모양이 바뀌면 `plugin.json` 의 `version` 을 올린다.
 - `$` 를 받는 함수는 파일 맨 위 수준에 선언한다. 안쪽 함수로 두면 validate 가 막는다.
 - 사람 대신 세션 · 작업을 끄는 mod, merge · auto-merge 를 켜는 mod 는 만들지 않는다.
@@ -87,3 +87,18 @@
 - 비교는 표, 명령은 코드 블록.
 - mod 설명 순서: 하는 일 → 설정 → 끄기 → 알아 둘 것(한계 · 주의).
 - 틀린 설명을 찾으면 그걸 찾은 PR 에서 같이 고친다.
+
+### README 확인
+
+기능 코드(`mods/*/hooks` · `plugin.json` · `claude/` 의 스크립트 · `install.sh`)를 바꾸면 올리기 전에 `README.md` 를 열어 이번 변경과 맞는지 본다.
+
+| 바뀐 것 | 할 일 |
+|---|---|
+| 사람이 새로 할 수 있게 된 일, 없어진 일, 명령, 설치 방법 | `README.md` 를 고친다. 그림과 짧은 표만 둔다 |
+| 설정값, 한계, 동작 방식 | `docs/` 의 해당 문서를 고친다 |
+| 패널이나 상태표의 모양 | `python3 docs/pictures.py` 로 그림을 다시 만든다 |
+| README 에 고칠 것이 없다 | 커밋 메시지에 `README: 그대로 — <이유>` 한 줄을 적는다 |
+
+- `docs/check.py` 가 이것을 검사한다. Claude Code 와 Codex 가 `git push` 나 `gh pr create` 를 할 때 저절로 돌고, 빠졌으면 멈추고 이유를 알려 준다. 직접 돌리려면 `python3 docs/check.py`.
+- 이유는 실제로 README 를 본 뒤에 적는다. 검사를 지나가려고 적지 않는다.
+- 같은 검사가 mod 목록에서 빠진 mod 와 끊긴 링크도 찾는다.
