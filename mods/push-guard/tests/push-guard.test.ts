@@ -6,8 +6,9 @@ describe('findPushes', () => {
   test('finds plain and chained pushes', async () => {
     expect(findPushes('git push')).toEqual([{ dir: undefined, remote: 'origin' }])
     expect(findPushes('git add . && git commit -m "x" && git push -u origin main')).toEqual([
-      { dir: undefined, remote: 'origin' },
+      { dir: undefined, remote: 'origin', isAfterCommit: true },
     ])
+    expect(findPushes('git push && git commit -m "x"')).toEqual([{ dir: undefined, remote: 'origin' }])
     expect(findPushes('cd ~/lucy/claude-setting && git push upstream')).toEqual([
       { dir: '~/lucy/claude-setting', remote: 'upstream' },
     ])
@@ -135,4 +136,34 @@ test('other Bash commands pass untouched', async ($, on) => {
   const verdict = await $.tool.check({ tool: 'Bash', input: { command: 'git status' } })
 
   expect(verdict.decision).toBe('allow')
+})
+
+test('a file with a Korean name is named, and its removed lines are not read', async () => {
+  const patch = [COMMIT_MARK, 'docs', '', 'diff --git "a/\\353\\251\\224.md" "b/\\353\\251\\224.md"', '--- x', '+++ y', '-old acme line', '+fine'].join('\n')
+  expect(scanPatch(patch, ['acme'])).toEqual([])
+})
+
+test('githubSlug reads an ssh alias', async () => {
+  expect(githubSlug('git@github.com-work:gahee42/x.git')).toBe('gahee42/x')
+})
+
+const CHAINED = 'git add . && git commit -m "x" && git push'
+
+test('a push chained to its own commit is sent back: that commit cannot be read yet', { options: { blockedWords: 'acme', askOnPush: false } }, async ($, on) => {
+  on('tool.check', () => ({ decision: 'allow' }))
+  on('session.cwd', () => ({ value: '/work/notes' }))
+  on('process.run', fakeGit(true))
+
+  const verdict = await $.tool.check({ tool: 'Bash', input: { command: CHAINED } })
+
+  expect(verdict.decision).toBe('deny')
+  expect(verdict.reason).toContain('따로')
+})
+
+test('to a private repo, or with no words to look for, the chained push goes on', { options: { blockedWords: 'acme', askOnPush: false } }, async ($, on) => {
+  on('tool.check', () => ({ decision: 'allow' }))
+  on('session.cwd', () => ({ value: '/work/notes' }))
+  on('process.run', fakeGit(false))
+
+  expect((await $.tool.check({ tool: 'Bash', input: { command: CHAINED } })).decision).toBe('allow')
 })
