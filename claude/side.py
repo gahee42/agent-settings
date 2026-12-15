@@ -36,7 +36,8 @@ the title, model, context window, tokens, PRs, skills, subagents and usage limit
 (codex_log.py), found by the session id in the terminal's title. It has no artifacts, cost or background shells.
 Codex sessions stand in the same list: Codex writes its state and the session's title in the terminal's title
 (CODEX_TITLE; README says which `terminal_title` in ~/.codex/config.toml that takes). Their titles are in
-CODEX_FG, and "Codex · " leads the full title.
+CODEX_FG, and "Codex · " leads the full title. In the grid the two apps' own icons tell them apart instead
+(APP_ICONS), read from the apps on this machine; where one is missing, the color and the name stay.
 The 접기 button at the right of the session id folds the panel as narrow as Ghostty lets a split go (a tenth
 of it and its neighbour): a strip of the sessions' characters and short titles, each still a click to its
 window; a click anywhere else on the strip unfolds it.
@@ -87,6 +88,12 @@ CHARACTER_CROPS = dict(chiikawa=(16, 16, 144, 144), hachiware=(17, 17, 141, 141)
                       ode=(16, 17, 143, 143), goblin=(6, 8, 159, 159),
                       shimajiro=(62, 0, 126, 104), siren=(0, 0, 190, 136),
                       hitohafutaba=(0, 56, 252, 132), mermaid=(0, 84, 252, 100))
+# The grid's small icon beside a character: which app the session runs in. Taken from the installed app and kept in
+# FEED_DIR, not in this repository: the logos are their owners'. () shows none; then Codex has its color and name.
+APP_ICONS = dict(claude="Claude.app/Contents/Resources/electron.icns", codex="ChatGPT.app/Contents/Resources/icon-codex-light.png")
+APP_FOLDERS = ("/Applications", os.path.expanduser("~/Applications"))
+APP_ICON_SIZE = 128       # pixels a side it is kept at
+APP_ICON_CROP = (10, 11, 108, 108)   # what of those shows: without the clear margin of a macOS app icon
 BUSY_SIGN, IDLE_SIGN = "💦", "💤"   # beside a critter: its session works / is done and waits for your next message
 WAIT_SIGN = "❗"           # beside a critter: its session stopped mid-task till you allow something (a permission prompt)
 CHOICE_SIGN = "？"         # beside a critter: its session waits on your pick (a question, a picker such as /model).
@@ -530,6 +537,31 @@ def character_image(name):
     return ""
 
 
+@functools.cache
+def icon_image(name):
+    """An app's own icon as a PNG in base64, "" without the app. Made small once by macOS's sips, and again when the
+    app brings a newer one; the kept one still serves after the app is gone."""
+    if name not in APP_ICONS: return ""
+    kept = os.path.join(FEED_DIR, f"icon-{name}.png")
+    source = next((path for folder in APP_FOLDERS if os.path.isfile(path := os.path.join(folder, APP_ICONS[name]))), "")
+    try:
+        if source and not (os.path.exists(kept) and os.path.getmtime(kept) >= os.path.getmtime(source)):
+            made = f"{kept}.{os.getpid()}"
+            subprocess.run(["sips", "-s", "format", "png", "-Z", str(APP_ICON_SIZE), source, "--out", made],
+                           capture_output=True, timeout=10)
+            if os.path.exists(made): os.replace(made, kept)
+        with open(kept, "rb") as f: data = f.read()
+        if data[:8] == b"\x89PNG\r\n\x1a\n": return base64.b64encode(data).decode("ascii")
+    except Exception: pass
+    return ""
+
+
+def app_icon(s):
+    """The APP_ICONS name of the icon to draw beside a session's character picture; "" for none."""
+    name = "codex" if s.get("is_codex") else "claude"
+    return name if s.get("portrait") and icon_image(name) else ""
+
+
 MOTION_STATES = ("work", "sleep", "wait", "permission")
 MOTION_FPS = 16
 
@@ -605,10 +637,11 @@ def portrait_layer(portraits, uploaded, tick=0, motion_only=False):
             crop = (col * width, row * height, width, height)
         else:
             if motion_only: continue
-            data = character_image(name)
+            is_icon = name in APP_ICONS
+            data = icon_image(name) if is_icon else character_image(name)
             if not data: continue
-            image_id = 530000 + CHARACTERS.index(name)
-            crop = CHARACTER_CROPS.get(name)
+            image_id = 529000 + list(APP_ICONS).index(name) if is_icon else 530000 + CHARACTERS.index(name)
+            crop = APP_ICON_CROP if is_icon else CHARACTER_CROPS.get(name)
         if image_id not in uploaded:
             for offset in range(0, len(data), 4096):
                 chunk = data[offset:offset + 4096]
@@ -616,8 +649,9 @@ def portrait_layer(portraits, uploaded, tick=0, motion_only=False):
                 out.append(f"\033_G{keys}m={int(offset + 4096 < len(data))};{chunk}\033\\")
             uploaded.add(image_id)
         area = ",".join(f"{key}={value}" for key, value in zip("xywh", crop)) + "," if crop else ""
+        fit = f"c={cols},r={lines}" if lines else f"c={cols},z=1"   # an icon: no lines, so its own shape, and over the rest
         out.append(f"\033[{line + 1};{column}H"
-                   f"\033_Ga=p,i={image_id},p={placement},c={cols},r={lines},{area}C=1,q=2;\033\\")
+                   f"\033_Ga=p,i={image_id},p={placement},{fit},{area}C=1,q=2;\033\\")
     return "\0337" + "".join(out) + "\0338" if out else ""
 
 
@@ -682,13 +716,13 @@ def badge(s, room=99):
     return fg(color) + s["mark"] + R
 
 
-def title_look(s):
+def title_look(s, has_icon=False):
     """A session title's style: bold for this panel's own session. Beside a critter, a done session's title
     is dimmer, since 💤 and 💦 do not tell apart by color the way the orange spinner did; one that waits on you is not.
-    A Codex session's is in CODEX_FG."""
+    A Codex session's is in CODEX_FG where no icon says so."""
     if s.get("is_here"): return f"\033[1m{fg(C['title_fg'])}"
     is_done = not is_working(s) and not s.get("is_waiting")
-    if s.get("is_codex"): return fg(CODEX_FG["done" if is_done else "on"])
+    if s.get("is_codex") and not has_icon: return fg(CODEX_FG["done" if is_done else "on"])
     return fg(C["stat_label"] if s.get("critter") and is_done else C["stat_fg"])
 
 
@@ -732,7 +766,8 @@ def short(text, width):
 
 def grid(sessions, width, room, targets, top, hover, portraits=None):
     """The 세션 section as a grid, in at most `room` lines: a cell per session of its character, a short title under it,
-    and an orange line under that while it works (under_line); this panel's own session first, its cell on HERE_BG. Under the
+    and an orange line under that while it works (under_line); this panel's own session first, its cell on HERE_BG.
+    The icon of the app it runs in is at the picture's lower right, and before the full title (app_icon). Under the
     grid, the full title of the session the mouse is over (`hover`, its terminal id), else of this panel's own.
     The pictures take up to PORTRAIT_BOX when every row fits so, else two columns of one line.
     Sessions grouped by group_repos sit under their repository's line (repo_line), each group from a new row.
@@ -757,19 +792,24 @@ def grid(sessions, width, room, targets, top, hover, portraits=None):
             lines = [[] for _ in range(tall)]
             for j, s in enumerate(cells):
                 face = [""] * (tall - 2)
+                left_edge, icon = 4 + j * cell, app_icon(s)
                 if big and s.get("portrait"):
                     state = s.get("motion")
                     sheet = motion_sheet(s["portrait"], state) if state else None
                     animation = (state,) if sheet else ()
                     cols, height = picture_box(s["portrait"], box_cols, box_lines, frame_size=sheet[2:4] if sheet else None)
-                    portraits.append((top + len(out) + (box_lines - height) // 2, 4 + j * cell + (cell - cols) // 2,
-                                      s["portrait"], cols, height, *animation))
+                    line, column = top + len(out) + (box_lines - height) // 2, left_edge + (cell - cols) // 2
+                    portraits.append((line, column, s["portrait"], cols, height, *animation))
+                    beside = (line + height - 1, column + cols - 1)
                 elif s.get("portrait"):
                     face[0] = "  "
-                    portraits.append((top + len(out), 4 + j * cell + (cell - 2) // 2, s["portrait"]))
+                    line, column = top + len(out), left_edge + (cell - 2) // 2
+                    portraits.append((line, column, s["portrait"]))
+                    beside = (line, column + 3)
                 else: face[(tall - 2) // 2] = s.get("critter") or badge(s)
+                if icon: portraits.append((beside[0], min(beside[1], left_edge + cell - 2), icon, 2, 0))
                 parts = [center(f, cell) for f in face] + [
-                         title_look(s) + center(short(s["title"], cell - 1), cell) + R,
+                         title_look(s, bool(icon)) + center(short(s["title"], cell - 1), cell) + R,
                          under_line(s, cell)]
                 for i, part in enumerate(parts): lines[i].append(lit(part, cell) if s.get("is_here") else part)
             for parts in lines:
@@ -781,8 +821,11 @@ def grid(sessions, width, room, targets, top, hover, portraits=None):
     out.append(f" {fg(a)}{BAR}{R} {fg(RULE)}{'─' * max(0, w - vlen(tail))}{fg(C['stat_label'])}{tail}{R}")
     s = next((x for x in sessions if hover and x["id"] == hover), None) or next((x for x in sessions if x.get("is_here")), None)
     if not s: return out
-    mark = badge(s)
-    full = ("Codex · " if s.get("is_codex") else "") + s["title"]
+    mark, icon = badge(s), app_icon(s)
+    if icon:
+        if room > len(out): portraits.append((top + len(out), 4 + vlen(mark) + 1, icon, 2, 0))
+        mark += "   "
+    full = ("Codex · " if s.get("is_codex") and not icon else "") + s["title"]
     for i, text in enumerate(wrap(full, max(1, w - vlen(mark) - 1), 2)[:max(0, room - len(out))]):
         text = f"{mark if i == 0 else ' ' * vlen(mark)} \033[1m{fg(C['title_fg'])}{text}{R}"
         targets[top + len(out)] = [(4, width, ("focus", s["id"]))]
