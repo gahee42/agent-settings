@@ -4,7 +4,7 @@
 
 <img src="docs/images/sessions.gif" width="720" alt="세션마다 캐릭터가 하나씩 있고, 일하는 중 · 허락 기다림 · 선택 기다림 · 끝남이 표시된다">
 
-세션마다 캐릭터가 하나씩 붙는다. 캐릭터를 누르면 그 세션이 있는 창으로 간다. `Cl` 은 Claude Code, `Cx` 는 Codex 다. 실제 화면에는 두 앱의 아이콘이 나온다.
+세션마다 캐릭터가 하나씩 붙는다. 캐릭터를 누르면 그 세션이 있는 창으로 간다. 캐릭터 옆의 작은 아이콘으로 Claude Code 와 Codex 를 구별한다.
 
 ## 무엇이 달라지나
 
@@ -91,4 +91,4 @@ Codex 세션까지 보려면 설정 한 줄을 더 넣는다: [Codex 에서 쓰�
 | [mods](docs/mods.md) | mod 별 설정과 한계 |
 | [설치](docs/install.md) | `install.sh` 가 바꾸는 것, 레포에 없는 것 |
 
-캐릭터 그림의 출처와 권리는 [assets/chiikawa](claude/assets/chiikawa/README.md) 에 적었다. 이 페이지의 그림은 예시 세션을 실제 그리기 코드로 그린 것이다(`python3 docs/pictures.py`).
+캐릭터 그림의 출처와 권리는 [assets/chiikawa](claude/assets/chiikawa/README.md) 에 적었다. 앱 아이콘은 각 회사의 것이다. 이 페이지의 그림은 예시 세션을 실제 그리기 코드로 그린 것이다(`python3 docs/pictures.py`).
