@@ -16,7 +16,7 @@ weekly limits: statusline.py keeps what Claude Code hands it in ~/.claude/side/s
 The panel exits (and Ghostty closes the split) when the feed says the session ended or /side
 closed it, when that Claude Code process is gone (killed, crashed: no end was written), or when the
 feed has stood still for QUIET seconds (the mod was turned off). Ctrl+C closes it too.
-A saved change to this file or statusline.py restarts the panel in place, so open panels draw the new code.
+A saved change to this file, statusline.py or codex_log.py restarts the panel in place, so open panels draw the new code.
 In Ghostty the last section shows every Claude Code and Codex session open in any Ghostty window, read from the
 terminals' titles, as a grid (SESS_GRID): a cell per session of its own Chiikawa character (as big as
 PORTRAIT_BOX when every row fits so, else two columns), a short title under it, and an orange line under that while it works, a red "❗확인" while it waits on your
@@ -31,6 +31,9 @@ panel's own Ghostty tab, else the one whose title is this session's title.
 The sessions come grouped by repository (SESS_REPOS), each group under a line with the repository's name: the
 repository of the folder Ghostty says the session's terminal is in, a worktree's or a subfolder's counted as
 the repository it belongs to. This panel's own session's repository comes first, the rest in Ghostty's order.
+Codex has the same panel, opened by codex-side.zsh around `codex` (feed "app": "codex", written by codex-side.py):
+the title, model, context window, tokens, PRs, skills, subagents and usage limits come from Codex's own log
+(codex_log.py), found by the session id in the terminal's title. It has no artifacts, cost or background shells.
 Codex sessions stand in the same list: Codex writes its state and the session's title in the terminal's title
 (CODEX_TITLE; README says which `terminal_title` in ~/.codex/config.toml that takes). Their titles are in
 CODEX_FG, and "Codex · " leads the full title.
@@ -65,6 +68,7 @@ SESSIONS_EVERY = 2        # seconds between asking Ghostty for its terminals (th
 IDLE_MARK = "\u2733"      # ✳ the mark Claude Code puts before its title while it waits for you
 UNNAMED = "Claude Code"   # the terminal title Claude Code shows before it names the session
 CODEX_FG = dict(on=79, done=66)   # a Codex session's title in the 세션 list (xterm-256): at work or waiting on you, and done
+CODEX_NO_ID = "창 제목에 세션 ID 가 없어요. ~/.codex/config.toml 의 terminal_title 에 thread-id 를 넣고 Codex 를 다시 켜세요."
 CODEX_UNNAMED = "새 세션"  # in place of the session id Codex shows as the title before the first prompt
 # the critter before each session in the 세션 list: handed out in this order as sessions show up, kept till the
 # session closes, and from the start again past the last. [] puts back Claude Code's own marks (✳, spinner)
@@ -108,8 +112,12 @@ FEED_DIR = os.path.expanduser("~/.claude/side")
 ACCOUNT_FILE = os.path.expanduser("~/.claude.json")     # Claude Code's own settings: oauthAccount is who is logged in
 HERE = os.path.dirname(os.path.realpath(__file__))
 
+CODE = ("side.py", "statusline.py", "codex_log.py")
+
 spec = importlib.util.spec_from_file_location("statusline", os.path.join(HERE, "statusline.py"))
 sl = importlib.util.module_from_spec(spec); spec.loader.exec_module(sl)
+spec = importlib.util.spec_from_file_location("codex_log", os.path.join(HERE, "codex_log.py"))
+codex_log = importlib.util.module_from_spec(spec); spec.loader.exec_module(codex_log)
 R, C, fg, vlen, render = sl.R, sl.C, sl.fg, sl.vlen, sl.render
 ICON = dict(title=sl.I_TITLE, sid=sl.I_SID, art=sl.I_ART, pr=sl.I_PR, agent=sl.I_AGENT, shell="\uf120", skill="\uf0d0",
             sess="\uf2d0", usage=sl.I_USAGE, dir=sl.I_DIR, branch=sl.I_BRANCH,
@@ -343,20 +351,45 @@ def ghostty_terms():
     return [tuple(p) for p in (line.split("\x1f") for line in text.splitlines()) if len(p) == 5]
 
 
-# A Codex terminal's title with terminal_title = ["spinner", "run-state", "thread-title"]: "Ready | <title>",
-# "⠸ Working | <title>", and "[ ! ] Action Required | <title>" (the ! blinks to .) while it waits for your approval.
+# A Codex terminal's title with terminal_title = ["spinner", "run-state", "thread-title", "thread-id"]:
+# "Ready | <title> | <id>", "⠸ Working | <title> | <id>", and "[ ! ] Action Required | <title> | <id>" (the ! blinks
+# to .) while it waits for your approval. Codex cuts the title to 48 characters and the id to 32, "..." included;
+# before the first message the title is the id, whole.
 CODEX_TITLE = re.compile(r"(?:(?P<asks>\[ [!.] \] Action Required)|(?:(?P<spinner>[\u2800-\u28ff]) )?(?P<state>Starting|Ready|Working|Waiting|Thinking))"
                          r" \| (?P<title>.*)")
-UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+CODEX_ID = re.compile(r"(?:^|.* \| )(?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1,12})(?:\.\.\.)?")
 
 
 def codex_session(title):
     """What a Codex terminal's title tells of its session, as session_rows keeps it; None for any other title."""
     m = CODEX_TITLE.fullmatch(title)
     if not m: return None
-    name = m["title"].strip()
-    return dict(is_codex=True, asks=bool(m["asks"]), mark=IDLE_MARK if m["state"] == "Ready" else m["spinner"] or "⠿",
-                title=CODEX_UNNAMED if not name or UUID.fullmatch(name) else name)
+    name, sid = m["title"].strip(), ""
+    while tail := CODEX_ID.fullmatch(name):                    # the id, and before the first message the id as the title
+        sid, name = max(sid, tail["id"], key=len), name[:tail.start("id")].removesuffix(" | ").strip()
+    return dict(is_codex=True, sid=sid, asks=bool(m["asks"]), title=name or CODEX_UNNAMED,
+                mark=IDLE_MARK if m["state"] == "Ready" else m["spinner"] or "⠿")
+
+
+_codex = {"log": None}
+
+
+def codex_feed(feed, terms):
+    """The feed of a panel beside Codex, filled in: codex-side.py wrote only where the session is. The id in its
+    terminal's title names its log; it changes as the person starts or resumes another session in Codex, and the
+    panel follows. While the title has none (Codex starting, or setting it anew) the last one stays."""
+    shown = next((codex_session(t[3]) for t in terms if t[2] == feed.get("sessionTermId")), None) or {}
+    sid, log, home = shown.get("sid") or "", _codex["log"], feed.get("codexHome") or codex_log.home()
+    if sid and not (log and log.asked.startswith(sid)): log = _codex["log"] = codex_log.Log(home, sid)
+    feed = dict(feed, at=time.time() * 1000, hasTitle=bool(shown), status=dict(cwd=feed.get("cwd") or ""))
+    if not log: return feed
+    feed.update(sessionId=log.asked)
+    if log.read():
+        feed.update(sessionId=log.id or log.asked, hasLog=True, status=log.status(), agents=log.agent_rows(),
+                    prs=log.prs, skills=log.skills)
+    name = shown.get("title") or ""
+    feed["title"] = codex_log.title(home, log.asked) or ("" if name == CODEX_UNNAMED else name)
+    return feed
 
 
 def session_rows(terms):
@@ -431,15 +464,16 @@ def own_first(sessions, terms, feed, own_title):
     """Find this panel's own session, mark it "is_here" and move it to the front. It is the terminal the panel
     split from (the feed names it); else the one session in the panel's own tab; else the one whose title is
     this session's title. Claude Code's terminal title and the session's title often differ, so the last is
-    a fallback only. Never a Codex session: only Claude Code opens the panel. None found: the list stays as it was."""
+    a fallback only. Beside Codex it is a Codex session, beside Claude Code never one. None found: the list stays
+    as it was."""
     want = feed.get("sessionTermId")
-    claude = [s for s in sessions if not s.get("is_codex")]
-    found = [s for s in claude if want and s["id"] == want]
+    kin = [s for s in sessions if bool(s.get("is_codex")) == (feed.get("app") == "codex")]
+    found = [s for s in kin if want and s["id"] == want]
     if not found:
         tab = next((t[1] for t in terms if feed.get("termId") and t[2] == feed["termId"]), None)
-        found = [s for s in claude if tab and s["tab"] == tab]
+        found = [s for s in kin if tab and s["tab"] == tab]
     if len(found) != 1:
-        found = [s for s in claude if own_title and s["title"] == own_title]
+        found = [s for s in kin if own_title and s["title"] == own_title]
     if len(found) != 1: return sessions
     found[0]["is_here"] = True
     return found + [s for s in sessions if s is not found[0]]
@@ -892,12 +926,13 @@ def changes(g):
 
 
 def figures(st, at, width):
-    """The cost, the time and the lines this session added and removed, on one line: the lines go first where it is
-    short of room. The time counts on from `at`: statusline.py runs only as Claude Code redraws."""
+    """The cost (Codex: the tokens), the time and the lines this session added and removed, on one line: the lines go
+    first where it is short of room. The time counts on from `at`: statusline.py runs only as Claude Code redraws."""
     cost, bits = st.get("cost") or {}, []
     def icon(glyph, hue): return f"{fg(hue)}{glyph} " if sl.RIGHT_ICONS else ""
     if cost.get("total_cost_usd") is not None:
         bits.append(f"{icon(sl.I_COST, COST_FG)}{fg(FIGURE_FG)}${float(cost['total_cost_usd']):.2f}")
+    if st.get("total_tokens"): bits.append(f"{fg(FIGURE_FG)}{sl.fmt_tokens(st['total_tokens'])} 토큰")
     if cost.get("total_duration_ms"):
         spent = sl.fmt_duration(cost["total_duration_ms"] + max(0.0, time.time() - at) * 1000)
         bits.append(f"{icon(sl.I_TIME, TIME_FG)}{fg(FIGURE_FG)}{spent}")
@@ -946,11 +981,11 @@ def session_block(st, at, width):
     return out if len(out) > 1 else []
 
 
-def usage_block(st, width):
+def usage_block(st, width, is_codex=False):
     """The 사용량 section: a gauge per usage window, 5h, 7d and the per-model weekly ones, and when each resets.
     The 5h and 7d come with what statusline.py got (`st`), the per-model ones from its cache. [] with none.
-    A row stops a column short of `width`, as session_block's lines do."""
-    rl = sl.rate_windows(st)
+    Codex's are its own account's, all in `st`. A row stops a column short of `width`, as session_block's lines do."""
+    rl = (st.get("rate_limits") or {}) if is_codex else sl.rate_windows(st)
     rows = [(label, rl[k], FIGURE_FG) for k, label in (("five_hour", "5h"), ("seven_day", "7d"))
             if isinstance(rl.get(k), dict) and rl[k].get("used_percentage") is not None]
     rows += [(name, w, C["scoped_label"]) for name, w in sl.scoped_windows(rl)]   # pink, as on the status line
@@ -977,15 +1012,17 @@ def frame(feed, width, rows, sessions=None, targets=None, hover=None, portraits=
     `targets` gets what the mouse answers to per line index: [(first column, last column, action)]."""
     if targets is None: targets = {}
     if portraits is None: portraits = []
-    sid = feed.get("sessionId") or ""
+    sid, is_codex = feed.get("sessionId") or "", feed.get("app") == "codex"
     out = []
-    email = account_email() if ACCOUNT_LINE else ""
+    email = account_email() if ACCOUNT_LINE and not is_codex else ""
+    if is_codex: out.append(f"{fg(CODEX_FG['on'])}Codex{R}")     # the account is Claude's: say whose panel this is
     if email:                                                  # the very top: which account this machine is logged in as
         text = f"{ICON['account']} {email}" if sl.RIGHT_ICONS else email
         out.append(f"{fg(C['stat_label'])}{cut(text, width)}{R}")
     if not sid:
-        return out + [f"{fg(C['dim'])}세션 정보를 기다리는 중…{R}"]
-    title = sl.session_title(sid) or terminal_title(sessions) or "(제목 아직 없음)"
+        why = CODEX_NO_ID if feed.get("hasTitle") else "세션 정보를 기다리는 중…"
+        return out + [f"{fg(C['dim'])}{line}{R}" for line in wrap(why, width, 6)]
+    title = feed.get("title") or sl.session_title(sid) or terminal_title(sessions) or "(제목 아직 없음)"
     for line in wrap(f"{ICON['title']} {title}" if sl.RIGHT_ICONS else title, width, 3):
         out.append(f"\033[1m{fg(C['title_fg'])}{line}{R}")
     pill = render([(C["model_bg"], C["model_fg"], (f"{ICON['sid']} " if sl.RIGHT_ICONS else "sid ") + sid[:8])])
@@ -996,8 +1033,10 @@ def frame(feed, width, rows, sessions=None, targets=None, hover=None, portraits=
         if copied and vlen(pill + note) + 1 + vlen(button) <= width: pill += note
         pill += " " * max(1, width - vlen(pill) - vlen(button)) + button
     out.append(pill)
-    status, status_at = read_status(sid)
+    status, status_at = (feed.get("status") or {}, time.time()) if is_codex else read_status(sid)
     out += session_block(status, status_at, width)
+    if is_codex and not feed.get("hasLog"):                     # Codex writes its log from the first message on
+        out += ["", f"{fg(C['dim'])}첫 메시지를 보내면 값이 나와요{R}"]
     out.append(f"{fg(RULE)}{'─' * width}{R}")
     if feed.get("ended"):
         out.append(f"{fg(C['dim'])}세션이 끝났어요.{R}")
@@ -1005,17 +1044,18 @@ def frame(feed, width, rows, sessions=None, targets=None, hover=None, portraits=
     if time.time() - (feed.get("at") or 0) / 1000 > STALE:
         out += [f"{fg(C['warn'])}세션이 {STALE}초 넘게 응답이 없어요{R}", ""]
 
-    try: prs, arts, skills = sl.session_outputs(sid, feed.get("transcript") or "")
+    try: prs, arts, skills = (feed.get("prs") or [], [], feed.get("skills") or []) if is_codex else sl.session_outputs(sid, feed.get("transcript") or "")
     except Exception: prs, arts, skills = [], [], []
     w = width - 3                                              # what a row leaves for its text
 
-    a = ACCENT["art"]
-    out.append(header("art", "아티팩트", len(arts), bool(arts)))
-    for url, title in list(reversed(arts))[:ART_MAX]:
-        targets[len(out)] = [(1, width, ("open", url))]      # a click on the row opens the artifact in the browser
-        out.append(row(a, f"{fg(a)}{sl.art_link(url, title, w)}"))
-    if len(arts) > ART_MAX: out.append(more(a, len(arts) - ART_MAX))
-    out.append("")
+    if not is_codex:
+        a = ACCENT["art"]
+        out.append(header("art", "아티팩트", len(arts), bool(arts)))
+        for url, title in list(reversed(arts))[:ART_MAX]:
+            targets[len(out)] = [(1, width, ("open", url))]  # a click on the row opens the artifact in the browser
+            out.append(row(a, f"{fg(a)}{sl.art_link(url, title, w)}"))
+        if len(arts) > ART_MAX: out.append(more(a, len(arts) - ART_MAX))
+        out.append("")
 
     a = ACCENT["pr"]
     out.append(header("pr", "PR", len(prs), bool(prs)))
@@ -1043,19 +1083,20 @@ def frame(feed, width, rows, sessions=None, targets=None, hover=None, portraits=
                        else (ICON["failed"], C["bad"]) if st in ("failed", "killed") else (ICON["idle"], C["dim"]))
         text = cut(f"{x.get('type') or ''} {x.get('label') or ''}".strip(), w - 2)
         out.append(row(a, f"{fg(color)}{mark}{R} {fg(C['stat_fg'] if x in active else C['stat_label'])}{text}"))
-    out.append("")
 
-    a = ACCENT["shell"]
-    tasks = feed.get("tasks") or []
-    running = [t for t in tasks if t.get("isRunning")]
-    out.append(header("shell", "백그라운드", len(running), bool(tasks)))
-    for t in tasks:
-        on = t.get("isRunning")
-        text = cut(t.get("label") or "", w - 2)
-        out.append(row(a, f"{fg(C['warn'] if on else C['ok'])}{ICON['running'] if on else ICON['done']}{R} "
-                          f"{fg(C['stat_fg'] if on else C['stat_label'])}{text}"))
+    if not is_codex:
+        out.append("")
+        a = ACCENT["shell"]
+        tasks = feed.get("tasks") or []
+        running = [t for t in tasks if t.get("isRunning")]
+        out.append(header("shell", "백그라운드", len(running), bool(tasks)))
+        for t in tasks:
+            on = t.get("isRunning")
+            text = cut(t.get("label") or "", w - 2)
+            out.append(row(a, f"{fg(C['warn'] if on else C['ok'])}{ICON['running'] if on else ICON['done']}{R} "
+                              f"{fg(C['stat_fg'] if on else C['stat_label'])}{text}"))
 
-    usage = usage_block(status, width)
+    usage = usage_block(status, width, is_codex)
     if usage: out += [""] + usage
 
     if sessions is not None:
@@ -1114,14 +1155,14 @@ def strip(feed, width, rows, sessions, targets, portraits=None):
 
 
 def code_stamp():
-    """When this file and statusline.py were last saved."""
-    try: return tuple(os.stat(os.path.join(HERE, f)).st_mtime for f in ("side.py", "statusline.py"))
+    """When this file and the two it loads were last saved."""
+    try: return tuple(os.stat(os.path.join(HERE, f)).st_mtime for f in CODE)
     except Exception: return None
 
 
 def compiles():
     try:
-        for f in ("side.py", "statusline.py"):
+        for f in CODE:
             path = os.path.join(HERE, f)
             with open(path, encoding="utf-8") as fh: compile(fh.read(), path, "exec")
         return True
@@ -1171,6 +1212,7 @@ def main():
         term["id"] = feed.get("termId") or term["id"]
         if feed.get("closed") or is_gone(feed.get("pid")): leave()
         now = time.time()
+        if feed.get("app") == "codex": feed["at"] = now * 1000  # written once: nothing goes quiet while its shell lives
         if now - woke > 10 * TICK: fed_at = now                # the Mac slept: give the session time to write again
         woke = now
         if feed.get("at") != fed: fed, fed_at = feed.get("at"), now
@@ -1179,6 +1221,7 @@ def main():
             fit_width(feed["termId"], FOLDED if folded else WIDTH); fitted = True
         cols, rows, _ = term_size()
         terms = ghostty_terms() if in_ghostty else []
+        if feed.get("app") == "codex": feed = codex_feed(feed, terms)
         sessions = session_rows(terms) if in_ghostty else None
         if sessions is not None:
             give_critters(sessions)

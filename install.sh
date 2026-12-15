@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # claude-setting 설치 — 이 레포의 파일을 ~/.claude 에 심링크로 잇고, settings.json 에 두 항목만 넣는다.
+# codex 가 있으면 ~/.zshrc 끝에 Codex 왼쪽 패널을 켜는 한 줄도 넣는다.
 # 여러 번 실행해도 결과가 같다. 설정 파일은 통째로 덮지 않는다(기기마다 다른 설정이 있으므로).
 set -euo pipefail
 
@@ -7,7 +8,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIR="$HOME/.claude"
 SETTINGS="$DIR/settings.json"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-FILES=(statusline.py statusline-usage.py side.py hooks/session-title.py)
+FILES=(statusline.py statusline-usage.py side.py codex-side.py codex-side.zsh hooks/session-title.py)
 MODS=(push-guard mem-band session-id side-panel)         # mods/ 아래, .claude-plugin/marketplace.json 에 적힌 것
 MARKET=my-mods                                  # .claude-plugin/marketplace.json 의 name
 OLD_MARKETS=(claude-setting)                    # 예전 이름 — 남아 있으면 지우고 새 이름으로 다시 단다
@@ -137,7 +138,34 @@ else
   echo "  ! claude 명령이 없어 건너뜀"
 fi
 
-# 5. 없으면 일부 칸만 비는 것들
+# 5. Codex 왼쪽 패널 — codex 를 감싸는 다른 셸 함수(HUD 등)보다 뒤에 와야 해서 ~/.zshrc 맨 끝에 넣는다.
+if has codex; then
+  echo "Codex 패널"
+  ZSHRC="${ZDOTDIR:-$HOME}/.zshrc"
+  if grep -qs 'codex-side\.zsh' "$ZSHRC"; then
+    echo "  = $ZSHRC: 이미 들어 있음"
+  else
+    if [ -f "$ZSHRC" ]; then
+      cp -p "$ZSHRC" "$ZSHRC.bak-$STAMP"
+      echo "    (백업: $(basename "$ZSHRC").bak-$STAMP)"
+      [ -z "$(tail -c 1 "$ZSHRC")" ] || echo >> "$ZSHRC"
+    fi
+    cat >> "$ZSHRC" <<'ZSH'
+
+# Codex 왼쪽에 세션 패널을 연다 (claude-setting). codex 를 감싸는 다른 줄보다 뒤에 둔다.
+[[ ! -r "$HOME/.claude/codex-side.zsh" ]] || source "$HOME/.claude/codex-side.zsh"
+ZSH
+    echo "  + $ZSHRC: 한 줄 추가 — 새로 여는 터미널부터"
+  fi
+  if grep -qsE '^[[:space:]]*terminal_title[[:space:]]*=.*"thread-id"' "${CODEX_HOME:-$HOME/.codex}/config.toml"; then
+    echo "  = Codex 창 제목: 세션 ID 가 들어 있음"
+  else
+    echo "  ! Codex 창 제목 설정이 필요 — ${CODEX_HOME:-$HOME/.codex}/config.toml 의 [tui] 아래에 직접:"
+    echo '      terminal_title = ["spinner", "run-state", "thread-title", "thread-id"]'
+  fi
+fi
+
+# 6. 없으면 일부 칸만 비는 것들
 echo "확인"
 missing=0
 note() { echo "  ! $1"; missing=1; }

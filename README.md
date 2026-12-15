@@ -35,6 +35,7 @@ git clone https://github.com/gahee42/claude-setting.git ~/lucy/claude-setting
 | 세션 제목 훅이 이미 있다 | 중복으로 넣지 않는다. 다른 훅·설정은 건드리지 않는다 |
 | `settings.json` 이 깨져 있다 | 아무것도 바꾸지 않고 멈춘다 |
 | mods 가 등록·설치돼 있지 않다 | 이 폴더를 mod 목록 `my-mods` 로 등록하고 `push-guard` · `mem-band` · `session-id` 를 설치한다. 이미 있으면 건너뛴다 |
+| `codex` 가 있고 `~/.zshrc` 에 패널 줄이 없다 | `.zshrc` 를 백업하고 맨 끝에 Codex 왼쪽 패널을 켜는 줄을 넣는다. Codex 설정(`config.toml`)은 고치지 않고 필요한 줄만 알려 준다 |
 | 예전 이름 `claude-setting` 으로 등록돼 있다 | 예전 등록을 지우고 `my-mods` 로 다시 단다 |
 | `python3` · `gh` · `claude` 가 없다 | 설치는 진행하고 무엇이 빠졌는지 알려 준다 |
 
@@ -99,20 +100,20 @@ mod 목록은 Claude Code 용어로 마켓플레이스다. 외부 장터가 아�
 
   ```toml
   [tui]
-  terminal_title = ["spinner", "run-state", "thread-title"]
+  terminal_title = ["spinner", "run-state", "thread-title", "thread-id"]
   ```
 
   | Codex 창 제목 | 표시 |
   |---|---|
-  | `Ready \| 제목` | `💤` |
-  | `⠸ Working \| 제목` (`Thinking` · `Waiting` · `Starting` 도) | `💦` · 주황 `━━` |
-  | `[ ! ] Action Required \| 제목` | `❗` · 빨강 `❗확인` |
+  | `Ready \| 제목 \| 세션 ID` | `💤` |
+  | `⠸ Working \| 제목 \| 세션 ID` (`Thinking` · `Waiting` · `Starting` 도) | `💦` · 주황 `━━` |
+  | `[ ! ] Action Required \| 제목 \| 세션 ID` | `❗` · 빨강 `❗확인` |
 
+  - `thread-id` 는 격자에는 없어도 된다. Codex 왼쪽 패널이 자기 세션을 찾는 데 쓴다.
   - `spinner` 를 빼면 허락을 기다릴 때도 제목이 `Working` 이라 `❗` 가 나오지 않는다.
   - 이미 열린 Codex 세션은 다시 켠 뒤부터 나온다. 첫 메시지를 보내기 전에는 제목이 `새 세션` 이다.
   - Codex 를 감싸서 화면을 대신 그리는 도구(HUD 등)를 쓰면, 그 도구가 창 제목(OSC 0 · 2)을 터미널로 넘겨야 나온다.
   - Codex 제목은 무엇을 기다리는지 알려 주지 않아서 `？` 는 나오지 않는다. 턴이 끝난 뒤 도는 백그라운드 작업도 알 수 없어 `💤` 로 보인다.
-  - 왼쪽 패널은 Claude Code 세션에서만 열린다.
   - 색은 `side.py` 의 `CODEX_FG`(일하거나 기다릴 때, 마쳤을 때), 첫 메시지 전 제목은 `CODEX_UNNAMED`.
 - 세션 칸은 격자다. 세션마다 10칸짜리 자리에 캐릭터, 그 아래 짧은 제목(4~5글자), 그 아래 상태 줄이 있다. 34칸 패널에 한 줄 3개씩이다. 세션은 레포별로 묶여, 묶음마다 `레포이름 세션수 ───` 줄 아래 새 격자 줄부터 놓인다.
 - 캐릭터 크기: 세션이 모두 들어갈 줄이 있으면 그림을 최대 8칸 × 3줄로 크게 그린다(자리 하나에 5줄). 그림 비율은 지키고, 한 쌍처럼 가로로 긴 그림은 8칸 × 2줄 이하가 된다. 줄이 모자라면 2칸 × 1줄로 작게 그린다(자리 하나에 3줄). 세션 14개가 한 레포에 있으면 세션 칸에 29줄이 남아야 크게 그린다. 묶음마다 레포 줄이 1줄씩 들고 격자 줄이 새로 시작해서, 레포가 여럿이면 줄이 더 든다. 크기는 `side.py` 의 `PORTRAIT_BOX`(칸, 줄)이고, `(2, 1)` 이면 늘 작게 그린다. 동물 이모지는 크기를 바꿀 수 없어 늘 2칸이다.
@@ -168,6 +169,48 @@ mod 목록은 Claude Code 용어로 마켓플레이스다. 외부 장터가 아�
 - tty 로 창을 못 찾으면 직접 친 `/side` 만 포커스된 창을 쓰고, 그 창이 이 세션의 폴더가 아니면 나누지 않고 명령을 복사한다(다른 세션 창을 잘못 나누지 않게).
 - `claude -p` 에서 `/side` 는 패널을 열지 않고 안내만 돌려준다. 이 실행은 자기 터미널이 없다. 대화형 세션 안에서 돌리면 그 세션의 tty 를 제 것으로 찾으니, 열면 그 세션 칸을 나누게 된다. 이미 열린 패널을 닫는 것은 된다.
 - mod API 는 아직 early access 라 Claude Code 버전마다 바뀔 수 있다. 기기끼리 버전을 맞춘다. 테스트는 `claude plugin test mods/push-guard`.
+
+## Codex 왼쪽 패널
+
+Codex CLI 에는 mod 가 없다. 그래서 셸 함수가 `codex` 를 감싸서, Codex 를 켜기 전에 왼쪽에 같은 세션 패널을 열고 Codex 가 끝나면 닫는다. Ghostty 에서만 된다.
+
+패널에 나오는 것: 세션 제목, 세션 ID(누르면 복사), 모델 · effort · 브랜치 · 컨텍스트 · 토큰 · 시간, 이 세션이 만든 PR, 쓴 스킬, 하위 에이전트, Codex 사용량(주간 한도 등), 그리고 Claude Code 와 같은 세션 격자. 맨 위 줄은 Claude 계정 대신 `Codex` 다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `claude/codex-side.zsh` | `codex` 를 감싸는 셸 함수 |
+| `claude/codex-side.py` | Ghostty 창을 왼쪽으로 나눠 패널을 열고 닫는다 |
+| `claude/codex_log.py` | Codex 가 남기는 세션 기록(`~/.codex/sessions`)에서 패널에 그릴 값을 읽는다 |
+| `claude/side.py` | 패널을 그린다(Claude Code 와 같은 파일) |
+
+설정
+
+1. `./install.sh` 가 `~/.zshrc` 맨 끝에 한 줄을 넣는다. `codex` 를 감싸는 다른 셸 함수(HUD 등)가 있으면 그보다 뒤에 있어야 한다.
+2. `~/.codex/config.toml` 에 직접 넣는다. 이 줄의 `thread-id` 로 창과 세션을 잇는다.
+
+   ```toml
+   [tui]
+   terminal_title = ["spinner", "run-state", "thread-title", "thread-id"]
+   ```
+
+3. 새 터미널을 연다.
+
+끄기: `.zshrc` 에 `export CODEX_SIDE=0`. 한 번만 끄려면 `CODEX_SIDE=0 codex`.
+
+알아 둘 것
+
+- `codex` · `codex resume` · `codex fork` 처럼 대화를 여는 실행에서만 열린다. `codex exec` · `codex login` · `--help` 등은 그대로 돈다. 화면이 터미널이 아니거나 tmux 안이면 열지 않는다.
+- 패널이 자리를 잡은 뒤 Codex 를 켜서, 시작이 1.3초쯤 늦어진다.
+- 터미널이 110칸보다 좁으면 접힌 띠로 연다.
+- Codex 안에는 `/side` 가 없다. 손으로 닫은 패널은 Codex 를 다시 켜야 열린다. 자리가 좁으면 닫지 말고 `‹ 접기` 를 누른다.
+- 첫 메시지를 보내기 전에는 모델 · 컨텍스트 같은 값이 비어 있다. Codex 가 그때부터 기록을 남긴다.
+- Codex 안에서 `/new` · `/resume` 으로 세션을 바꾸면 패널도 따라간다.
+- 컨텍스트 % 는 Codex 의 `Context N% left` 와 더해 100 이 된다.
+- 사용량은 모든 Codex 세션의 기록 중 가장 최근 값이다. 10초마다 다시 본다. Codex 가 기록에 남기지 않은 값은 알 수 없어서, Codex 아래 줄의 숫자와 잠깐 다를 수 있다.
+- 비용 · 아티팩트 · 백그라운드 셸 칸은 없다. Codex 기록에 없거나 확실하지 않다.
+- PR 은 `gh pr create` 와 GitHub 연결 도구로 만든 것만 센다. 스킬은 이름으로 부른 것과 `SKILL.md` 를 읽은 것을 한 턴에 한 번 센다.
+- Codex 기록의 모양은 공식으로 보장된 것이 아니다. Codex 0.177.4 에서 확인했다. 버전이 올라 모양이 바뀌면 일부 칸이 빈다.
+- 패널은 Ghostty 의 `tty` 속성으로 자기 창을 찾는다. 1.4.0 에서 확인했다. 이 속성이 없는 버전이면 패널 없이 Codex 만 켜진다.
 
 ## 어떻게 동작하나
 
