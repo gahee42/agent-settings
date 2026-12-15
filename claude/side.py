@@ -35,7 +35,7 @@ Codex has the same panel, opened by codex-side.zsh around `codex` (feed "app": "
 the title, model, context window, tokens, PRs, skills, subagents and usage limits come from Codex's own log
 (codex_log.py), found by the session id in the terminal's title. It has no artifacts, cost or background shells.
 Codex sessions stand in the same list: Codex writes its state and the session's title in the terminal's title
-(CODEX_TITLE; README says which `terminal_title` in ~/.codex/config.toml that takes). Their titles are in
+(CODEX_TITLE; docs/codex.md says which `terminal_title` in ~/.codex/config.toml that takes). Their titles are in
 CODEX_FG, and "Codex · " leads the full title. In the grid the two apps' own icons tell them apart instead
 (APP_ICONS), read from the apps on this machine; where one is missing, the color and the name stay.
 The 접기 button at the right of the session id folds the panel as narrow as Ghostty lets a split go (a tenth
