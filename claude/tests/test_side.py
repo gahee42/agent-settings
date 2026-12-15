@@ -536,6 +536,62 @@ class BackgroundTests(unittest.TestCase):
         self.assertTrue(all(side.vlen(line) <= 34 for line in lines))
 
 
+class CodexTests(unittest.TestCase):
+    """Codex sessions in the 세션 section, known by the title Codex gives its terminal."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for context in (patch.object(side, "FEED_DIR", tmp.name),
+                        patch.object(side, "CHARACTER_ICONS", False),
+                        patch.object(side.sl, "session_title", return_value=""),
+                        patch.object(side.sl, "session_outputs", return_value=([], [], []))):
+            context.start()
+            self.addCleanup(context.stop)
+
+    def rows(self, *titles):
+        return side.session_rows([("W", "B", f"T{i}", title, "") for i, title in enumerate(titles)])
+
+    def test_the_title_tells_the_state(self):
+        rows = self.rows("Ready | 환불 확인", "⠸ Working | 환불 확인", "Working | a | b", "⠋ Thinking | x",
+                         "[ ! ] Action Required | 환불 확인", "[ . ] Action Required | 환불 확인")
+        side.mark_waiting(rows)
+        self.assertEqual([side.motion_state(s) for s in rows],
+                         ["sleep", "work", "work", "work", "permission", "permission"])
+        self.assertEqual([s["title"] for s in rows], ["환불 확인", "환불 확인", "a | b", "x", "환불 확인", "환불 확인"])
+        self.assertTrue(all(s["is_codex"] for s in rows))
+
+    def test_an_unnamed_session_shows_no_session_id(self):
+        rows = self.rows("Ready | 01a277c4-c51b-7343-afec-8686ea295071", "Ready | ")
+        self.assertEqual([s["title"] for s in rows], [side.CODEX_UNNAMED] * 2)
+
+    def test_claude_code_and_other_titles_are_not_codex(self):
+        rows = self.rows("✳ Ready | 배포", "◑ 환불 확인", "codex", "side", "", "~/app", "Ready", "Not Ready | x")
+        self.assertEqual([(s["mark"], s["title"], "is_codex" in s) for s in rows],
+                         [("✳", "Ready | 배포", False), ("◑", "환불 확인", False)])
+
+    def test_never_taken_for_this_panels_own_session(self):
+        terms = [("W", "B", "T0", "Ready | 같은 제목", ""), ("W", "B", "T1", "✳ 같은 제목", ""), ("W", "B", "P", "side", "")]
+        for feed in ({"termId": "P"}, {}):                      # by the panel's tab; by the title
+            with self.subTest(feed=feed):
+                rows = side.own_first(side.session_rows(terms), terms, feed, "같은 제목")
+                self.assertEqual([(s["id"], s.get("is_here")) for s in rows], [("T1", True), ("T0", None)])
+
+    def test_grid_counts_it_and_the_full_title_says_codex(self):
+        rows = self.rows("✳ 배포", "Ready | 환불 확인", "[ ! ] Action Required | 허락")
+        side.give_critters(rows)
+        side.mark_waiting(rows)
+        feed, targets = dict(sessionId="demo", at=side.time.time() * 1000), {}
+        lines = side.frame(feed, 34, 40, rows, targets, hover="T1")
+        plain = [side.sl.ANSI.sub("", line) for line in lines]
+        self.assertTrue(any(f"{side.BUSY_SIGN} 0 · {side.WAIT_SIGN} 1 · {side.IDLE_SIGN} 2" in line for line in plain))
+        self.assertTrue(any("Codex · 환불 확인" in line for line in plain))
+        self.assertTrue(all(side.vlen(line) <= 34 for line in lines))
+        self.assertIn(("focus", "T1"), [action for at in targets.values() for _, _, action in at])
+        self.assertIn(side.fg(side.CODEX_FG["done"]), side.title_look(rows[1]))
+        self.assertIn(side.fg(side.CODEX_FG["on"]), side.title_look(rows[2]))
+
+
 class RepoTests(unittest.TestCase):
     """The 세션 section groups sessions by the repository of their terminal's folder."""
 
