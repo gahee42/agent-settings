@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agent-settings 설치 — 이 레포의 파일을 ~/.claude 에 심링크로 잇고, settings.json 에 두 항목만 넣는다.
-# codex 가 있으면 ~/.zshrc 끝에 Codex 왼쪽 패널을 켜는 한 줄도 넣는다.
+# codex 가 있으면 ~/.zshrc 끝에 Codex 왼쪽 패널을 켜는 한 줄을, ~/.codex 에 push · 메모리 검사 훅과 규칙을 넣는다.
 # 여러 번 실행해도 결과가 같다. 설정 파일은 통째로 덮지 않는다(기기마다 다른 설정이 있으므로).
 set -euo pipefail
 
@@ -8,7 +8,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIR="$HOME/.claude"
 SETTINGS="$DIR/settings.json"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-FILES=(statusline.py statusline-usage.py side.py codex-side.py codex-side.zsh hooks/session-title.py)
+FILES=(statusline.py statusline-usage.py side.py codex-side.py codex-side.zsh codex-guard.py hooks/session-title.py)
 MODS=(push-guard mem-band session-id side-panel)         # mods/ 아래, .claude-plugin/marketplace.json 에 적힌 것
 MARKET=my-mods                                  # .claude-plugin/marketplace.json 의 name
 OLD_MARKETS=(claude-setting)                    # mod 목록의 예전 이름 — 남아 있으면 지우고 새 이름으로 다시 단다
@@ -68,6 +68,42 @@ if changed:
     with open(real + ".tmp", "w", encoding="utf-8") as f:
         f.write(json.dumps(s, indent=2, ensure_ascii=False) + "\n")
     os.replace(real + ".tmp", real)
+PY
+}
+
+# Codex 의 hooks.json 끝에 push · 메모리 검사 훅을 하나 더한다. 앞에 있는 훅의 순서는 그대로 둔다 —
+# Codex 는 사람이 신뢰한 훅을 순서 번호로 기억해서, 중간에 끼우면 다른 훅까지 다시 신뢰해야 한다.
+add_codex_hook() {
+  python3 - "$1" "$STAMP" <<'PY'
+import json, os, shutil, sys
+
+path, stamp = sys.argv[1:3]
+HOOK = {"type": "command", "command": '[ ! -r "$HOME/.claude/codex-guard.py" ] || python3 "$HOME/.claude/codex-guard.py"', "timeout": 60}
+raw = None
+try:
+    with open(path, encoding="utf-8") as f: raw = f.read()
+    s = json.loads(raw) if raw.strip() else {}
+    groups = s.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    known = [h for g in groups for h in g["hooks"]]
+    if not isinstance(groups, list): raise ValueError("예상과 다른 모양")
+except FileNotFoundError:
+    s = {"hooks": {"PreToolUse": []}}; groups = s["hooks"]["PreToolUse"]; known = []
+except (ValueError, KeyError, TypeError, AttributeError) as e:
+    print(f"  ! {path} 을 읽을 수 없어 건너뜀 ({e})")
+    sys.exit(0)
+if any("codex-guard.py" in str(h.get("command") or "") for h in known):
+    print("  = 훅: 이미 들어 있음")
+    sys.exit(0)
+groups.append({"matcher": "^Bash$", "hooks": [HOOK]})
+real = os.path.realpath(path)
+os.makedirs(os.path.dirname(real), exist_ok=True)
+if raw is not None:
+    shutil.copy2(real, f"{real}.bak-{stamp}")
+    print(f"    (백업: {os.path.basename(real)}.bak-{stamp})")
+with open(real + ".tmp", "w", encoding="utf-8") as f:
+    f.write(json.dumps(s, indent=2, ensure_ascii=False) + "\n")
+os.replace(real + ".tmp", real)
+print("  + 훅 추가 — Codex 에서 /hooks 로 한 번 신뢰해야 돈다")
 PY
 }
 
@@ -165,7 +201,27 @@ ZSH
   fi
 fi
 
-# 6. 없으면 일부 칸만 비는 것들
+# 6. Codex 의 push 확인 · 금지어 · 메모리 검사 — Codex 에는 mod 가 없어서 훅과 규칙으로 넣는다.
+if has codex && has python3; then
+  echo "Codex 검사"
+  CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+  add_codex_hook "$CODEX_DIR/hooks.json"
+  rules="$CODEX_DIR/rules/agent-settings.rules"           # 링크로 두면 Codex 가 읽지 않아서 복사한다
+  if cmp -s "$REPO/claude/codex-guard.rules" "$rules"; then
+    echo "  = 규칙: 이미 같음"
+  else
+    mkdir -p "$CODEX_DIR/rules"
+    cp "$REPO/claude/codex-guard.rules" "$rules"
+    echo "  + 규칙: git push 전에 묻기 — 새로 켜는 Codex 부터"
+  fi
+  if security find-generic-password -s agent-settings.blocked-words >/dev/null 2>&1; then
+    echo "  = 금지어: 키체인에 있음"
+  else
+    echo "  ! 금지어가 아직 없음 — 직접: python3 ~/.claude/codex-guard.py words"
+  fi
+fi
+
+# 7. 없으면 일부 칸만 비는 것들
 echo "확인"
 missing=0
 note() { echo "  ! $1"; missing=1; }
