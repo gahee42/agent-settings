@@ -3,7 +3,7 @@
 
 The lines and the character positions are what claude/side.py and claude/statusline.py print for made-up sessions;
 only the terminal is imitated. Run it again when the panel's or the status line's look changes. The app icons are
-drawn as letters here: the real ones are read from the installed apps and are not this repository's to hand out.
+read from the apps on this machine, as the panel does; without Claude.app or ChatGPT.app they are missing here too.
 """
 import base64, importlib.util, io, os, re, subprocess, sys, tempfile, time
 from unittest.mock import patch
@@ -70,16 +70,6 @@ def text(lines, width, height=None):
     return im
 
 
-def letters(name):
-    """In place of an app's icon: a rounded square with the tool's letters, with the margin side.py crops."""
-    im = Image.new("RGBA", (512, 512)); d = ImageDraw.Draw(im)
-    color, mark = ((204, 110, 78), "Cl") if name == "claude" else ((82, 96, 220), "Cx")
-    d.rounded_rectangle((40, 44, 471, 475), 100, fill=color)
-    d.text((256, 262), mark, font=font("CommitMonoNerdFontMono-Bold.otf", 300), fill="white", anchor="mm")
-    out = io.BytesIO(); im.resize((side.APP_ICON_SIZE,) * 2, Image.LANCZOS).save(out, "PNG")
-    return base64.b64encode(out.getvalue()).decode("ascii")
-
-
 @side.functools.cache
 def picture(data): return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGBA")
 
@@ -138,9 +128,11 @@ def sessions_gif():
     few = frames[::FPS]                                        # one palette for all, from a frame of each second:
     sheet = Image.new("RGB", (few[0].width, few[0].height * len(few)))
     for i, frame in enumerate(few): sheet.paste(frame, (0, i * frame.height))
-    flat = [c for _, c in sorted(sheet.getcolors(1 << 24), reverse=True)[:64]]               # the commonest colors as they are,
-    rest = sheet.quantize(192, dither=Image.Dither.NONE).getpalette()[:192 * 3]              # the others rounded
-    palette = Image.new("P", (1, 1)); palette.putpalette([v for c in flat for v in c] + rest)
+    signs = padded(characters(text([side.WAIT_SIGN + " " * 6], 8), [(0, 4, "codex", 2, 1), (0, 7, "claude", 2, 1)]), 0).convert("RGB")
+    flat = [c for _, c in sorted(sheet.getcolors(1 << 24), reverse=True)[:48]]               # the commonest colors as they are,
+    few_of = lambda im, n: (im.quantize(n, dither=Image.Dither.NONE).getpalette() + [0] * 3 * n)[:3 * n]
+    palette = Image.new("P", (1, 1))                           # some for the small signs and icons, the others rounded
+    palette.putpalette([v for c in flat for v in c] + few_of(signs, 48) + few_of(sheet, 160))
     frames = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
     frames[0].save(os.path.join(OUT, "sessions.gif"), save_all=True, append_images=frames[1:], duration=1000 // FPS, loop=0, optimize=True)
 
@@ -207,6 +199,6 @@ def statusline_png():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    side.cell_pixels, side.icon_image = (lambda: (CW, CH)), side.functools.cache(letters)
+    side.cell_pixels = lambda: (CW, CH)
     for make in (sessions_gif, panel_png, statusline_png): make()
     print(subprocess.run(["ls", "-l", OUT], capture_output=True, text=True).stdout)
